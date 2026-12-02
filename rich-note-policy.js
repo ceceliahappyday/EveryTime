@@ -3,11 +3,24 @@
   if (typeof module === "object" && module.exports) module.exports = policy;
   root.RichNotePolicy = policy;
 })(typeof globalThis !== "undefined" ? globalThis : window, function () {
-  const MAX_TEXT_CHARS = 4000;
-  const MAX_IMAGES = 8;
-  const MAX_HTML_CHARS = 2.8 * 1024 * 1024;
-  const ALLOWED_TAGS = new Set(["BR", "DIV", "P", "SPAN", "IMG"]);
+  const MAX_TEXT_CHARS = 8000;
+  const MAX_IMAGES = 12;
+  const MAX_HTML_CHARS = 4.5 * 1024 * 1024;
+  const ALLOWED_TAGS = new Set([
+    "BR", "DIV", "P", "SPAN", "IMG",
+    "B", "STRONG", "I", "EM", "U", "S",
+    "UL", "OL", "LI", "BLOCKQUOTE", "CODE", "H3", "H4"
+  ]);
   const DATA_IMAGE_RE = /^data:image\/(png|jpe?g|gif|webp);base64,[a-z0-9+/=\s]+$/i;
+
+  function escapeHtml(value) {
+    return String(value || "")
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;")
+      .replace(/'/g, "&#39;");
+  }
 
   function containsMarkup(value) {
     return /<[a-z][\s\S]*>/i.test(String(value || ""));
@@ -37,7 +50,7 @@
         .replace(/<style\b[\s\S]*?<\/style>/gi, "")
         .replace(/<img\b[^>]*>/gi, "")
         .replace(/<br\s*\/?>/gi, "\n")
-        .replace(/<\/\s*(p|div)\s*>/gi, "\n")
+        .replace(/<\/\s*(p|div|li|blockquote|h3|h4)\s*>/gi, "\n")
         .replace(/<[^>]+>/g, "")
     )
       .replace(/\u00a0/g, " ")
@@ -49,6 +62,53 @@
   function countImages(value) {
     const matches = String(value || "").match(/<img\b/gi);
     return matches ? matches.length : 0;
+  }
+
+  function extractInlineImages(value) {
+    const raw = String(value || "");
+    if (!raw) return [];
+    const results = [];
+    const re = /<img\b[^>]*\bsrc\s*=\s*["']([^"']+)["'][^>]*>/gi;
+    let match;
+    while ((match = re.exec(raw)) !== null) {
+      const src = String(match[1] || "").replace(/\s+/g, "");
+      if (isAllowedDataImageSrc(src)) results.push(src);
+    }
+    return results;
+  }
+
+  function summaryTextFromNote(value) {
+    const text = plainTextFromNote(value);
+    const images = countImages(value);
+    if (!images) return text;
+    const tag = `[含 ${images} 张图片]`;
+    return text ? `${text}\n${tag}` : tag;
+  }
+
+  function plainTextToRichHtml(value) {
+    const raw = String(value || "").trim();
+    if (!raw) return "";
+    return escapeHtml(raw).replace(/\r?\n/g, "<br>");
+  }
+
+  function appendRichNote(existing, addition, { prefix = "", doc = null } = {}) {
+    const prevRaw = String(existing || "").trim();
+    const addRaw = String(addition || "").trim();
+    if (!addRaw) return { changed: false, value: prevRaw };
+    const cleanPrefix = String(prefix || "").trim();
+    const hasRich = containsMarkup(prevRaw) || containsMarkup(addRaw);
+    if (!hasRich) {
+      const line = cleanPrefix ? `${cleanPrefix} ${addRaw}` : addRaw;
+      const joined = prevRaw ? `${prevRaw}\n${line}` : line;
+      return { changed: true, value: joined.slice(0, MAX_TEXT_CHARS) };
+    }
+    const prevHtml = prevRaw ? (containsMarkup(prevRaw) ? sanitizeNoteHtml(prevRaw, doc) : plainTextToRichHtml(prevRaw)) : "";
+    const addHtml = containsMarkup(addRaw) ? sanitizeNoteHtml(addRaw, doc) : plainTextToRichHtml(addRaw);
+    const block = cleanPrefix
+      ? `<div><strong>${escapeHtml(cleanPrefix)}</strong> ${addHtml}</div>`
+      : `<div>${addHtml}</div>`;
+    const merged = prevHtml ? `${prevHtml}${block}` : block;
+    return { changed: true, value: normalizeNoteForStorage(merged, doc) };
   }
 
   function isAllowedDataImageSrc(src) {
@@ -90,8 +150,27 @@
     if (!raw.trim()) return "";
     const documentRef = doc || (typeof document !== "undefined" ? document : null);
     if (!documentRef?.createElement) {
-      // Node / non-DOM fallback: keep plain text only.
-      return plainTextFromNote(raw).slice(0, MAX_TEXT_CHARS);
+      // Node / non-DOM fallback: preserve allowed inline tags & safe data images while stripping scripts/styles/handlers.
+      return raw
+        .replace(/<script\b[\s\S]*?<\/script>/gi, "")
+        .replace(/<style\b[\s\S]*?<\/style>/gi, "")
+        .replace(/<\/?([a-z0-9]+)(\s[^>]*)?>/gi, (full, tagName, attrs = "") => {
+          const upper = String(tagName || "").toUpperCase();
+          if (!ALLOWED_TAGS.has(upper)) return "";
+          if (full.startsWith("</")) return upper === "BR" || upper === "IMG" ? "" : `</${upper.toLowerCase()}>`;
+          if (upper === "BR") return "<br>";
+          if (upper === "IMG") {
+            const srcMatch = String(attrs).match(/\bsrc\s*=\s*["']([^"']+)["']/i);
+            const src = srcMatch ? srcMatch[1] : "";
+            if (!isAllowedDataImageSrc(src)) return "";
+            const altMatch = String(attrs).match(/\balt\s*=\s*["']([^"']*)["']/i);
+            const alt = String(altMatch ? altMatch[1] : "").slice(0, 80).replace(/"/g, "");
+            return `<img src="${src.replace(/\s+/g, "")}" alt="${alt}">`;
+          }
+          return `<${upper.toLowerCase()}>`;
+        })
+        .replace(/(?:<br>\s*)+$/i, "")
+        .trim();
     }
     const template = documentRef.createElement("template");
     template.innerHTML = raw;
@@ -133,10 +212,15 @@
     MAX_TEXT_CHARS,
     MAX_IMAGES,
     MAX_HTML_CHARS,
+    escapeHtml,
     containsMarkup,
     hasInlineImages,
     plainTextFromNote,
+    summaryTextFromNote,
     countImages,
+    extractInlineImages,
+    plainTextToRichHtml,
+    appendRichNote,
     isAllowedDataImageSrc,
     sanitizeNoteHtml,
     isEffectivelyEmpty,

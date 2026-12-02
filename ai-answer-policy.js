@@ -98,20 +98,85 @@
     return { displayText: keep.join("\n").replace(/\n{3,}/g, "\n\n").trim(), tables };
   }
 
+  function countDetailLines(text = "") {
+    return String(text || "")
+      .split(/\r?\n/)
+      .map(line => line.trim())
+      .filter(line => (
+        /^\d+[\.、\)]\s+/.test(line)
+        || /^[-*•]\s+/.test(line)
+        || (line.includes("·") && line.length > 8)
+        || (/\|/.test(line) && !/^\|?\s*:?-{3,}/.test(line))
+      )).length;
+  }
+
+  function formatTablesAsText(tables = [], rowLimit = 40) {
+    const list = Array.isArray(tables) ? tables.filter(item => item && Array.isArray(item.rows) && item.rows.length) : [];
+    if (!list.length) return "";
+    return list.map(table => {
+      const title = String(table.name || "明细").trim() || "明细";
+      const headers = Array.isArray(table.headers) ? table.headers : [];
+      const rows = table.rows.slice(0, rowLimit);
+      const lines = [`【${title}】共 ${table.rows.length} 行`];
+      rows.forEach((row, index) => {
+        const cells = Array.isArray(row) ? row : [];
+        const parts = cells
+          .map((cell, col) => {
+            const value = sanitizeCell(cell);
+            if (value === "" || value == null) return "";
+            const header = String(headers[col] || "").trim();
+            // Skip repeating the title-like first column label when value already reads clearly.
+            if (!header || col === 0) return String(value);
+            return `${header} ${value}`;
+          })
+          .filter(Boolean);
+        lines.push(`${index + 1}. ${parts.join(" · ")}`);
+      });
+      if (table.rows.length > rowLimit) {
+        lines.push(`…其余 ${table.rows.length - rowLimit} 行请下载 Excel 查看`);
+      }
+      return lines.join("\n");
+    }).join("\n\n");
+  }
+
+  function displayNeedsTableFill(text = "", tables = []) {
+    const list = Array.isArray(tables) ? tables.filter(item => item && Array.isArray(item.rows) && item.rows.length) : [];
+    if (!list.length) return false;
+    const totalRows = list.reduce((sum, table) => sum + table.rows.length, 0);
+    if (!totalRows) return false;
+    const body = String(text || "").trim();
+    if (!body) return true;
+    const detailLines = countDetailLines(body);
+    if (/明细/.test(body) && detailLines < Math.min(3, totalRows)) return true;
+    if (detailLines < Math.min(2, totalRows) && totalRows >= 2) return true;
+    return false;
+  }
+
+  function enrichDisplayTextWithTables(text = "", tables = []) {
+    const body = String(text || "").replace(/\n{3,}/g, "\n\n").trim();
+    if (!displayNeedsTableFill(body, tables)) return body;
+    const tableText = formatTablesAsText(tables);
+    if (!tableText) return body;
+    return [body, tableText].filter(Boolean).join("\n\n").trim();
+  }
+
   function parseAssistantAnswer(text = "") {
     const fromJson = extractJsonTables(text);
-    // Prefer structured everytime-tables for export; keep Markdown in chat text for reading.
+    // Prefer structured everytime-tables for export; fill chat text when model left only headers.
     if (fromJson.tables.length) {
-      return {
-        displayText: fromJson.displayText || String(text || "").trim(),
-        tables: fromJson.tables
-      };
+      const displayText = enrichDisplayTextWithTables(
+        fromJson.displayText || String(text || "").trim(),
+        fromJson.tables
+      );
+      return { displayText, tables: fromJson.tables };
     }
     const fromMarkdown = extractMarkdownTables(fromJson.displayText);
-    return {
-      displayText: fromMarkdown.displayText || fromJson.displayText || String(text || "").trim(),
-      tables: fromMarkdown.tables
-    };
+    const tables = fromMarkdown.tables;
+    const displayText = enrichDisplayTextWithTables(
+      fromMarkdown.displayText || fromJson.displayText || String(text || "").trim(),
+      tables
+    );
+    return { displayText, tables };
   }
 
   function wantsTableExport(question = "") {
@@ -124,6 +189,9 @@
     normalizeTable,
     extractJsonTables,
     extractMarkdownTables,
+    formatTablesAsText,
+    displayNeedsTableFill,
+    enrichDisplayTextWithTables,
     parseAssistantAnswer,
     wantsTableExport
   };

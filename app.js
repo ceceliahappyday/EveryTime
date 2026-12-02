@@ -153,10 +153,10 @@ document.addEventListener("DOMContentLoaded", async () => {
     "taskCloseConfirmDialog", "taskCloseConfirmTitle", "taskCloseConfirmMessage", "taskCloseCompletedAt", "taskCloseCompletionNote", "taskCloseHistory", "taskCloseOnlyButton", "taskCloseSuccessorButton",
     "taskMergeDialog", "taskMergeForm", "taskMergeMessage", "taskMergeTarget", "taskMergeSearch", "taskMergeOptions",
     "appConfirmDialog", "appConfirmForm", "appConfirmTitle", "appConfirmMessage", "appConfirmCancel", "appConfirmOk",
-    "entryTaskLink", "entryTaskCombobox", "entryTaskTrigger", "entryTaskPopup", "entryTaskSearch", "entryTaskOptions", "entryStart", "entryEnd", "entryOwner", "entryNote", "entryCategoryField", "entryCategory", "colorPicker", "deleteEntryButton", "dayNoteButton",
+    "entryTaskLink", "entryTaskCombobox", "entryTaskTrigger", "entryTaskPopup", "entryTaskSearch", "entryTaskOptions", "entryStart", "entryEnd", "entryOwner", "entryNote", "entryMeetingMinutesField", "entryMeetingMinutes", "entryCategoryField", "entryCategory", "colorPicker", "deleteEntryButton", "dayNoteButton",
     "dayNoteText", "noteDialog", "noteForm", "dayNoteInput", "toast",
     "updateProgress", "updateProgressText", "updateProgressBar",
-    "exportDialog", "exportForm", "exportFormat", "importButton", "minimizeWindow", "maximizeWindow", "closeWindow", "aiAssistantButton", "aiDialog", "aiForm", "aiPrompt", "aiPeriodStart", "aiPeriodEnd", "aiResult", "aiStatus", "aiCopyButton", "aiExportTablesButton", "aiQuickActions",
+    "exportDialog", "exportForm", "exportFormat", "exportRangePreset", "exportPeriodRange", "exportPeriodStart", "exportPeriodEnd", "importButton", "minimizeWindow", "maximizeWindow", "closeWindow", "aiAssistantButton", "aiDialog", "aiForm", "aiPrompt", "aiPeriodStart", "aiPeriodEnd", "aiResult", "aiStatus", "aiCopyButton", "aiExportTablesButton", "aiQuickActions",
     "aiChatLog", "aiClearChatButton", "aiAttachment", "aiAttachmentPreview", "aiAttachmentClear", "aiImageInput", "aiAttachImageButton", "aiSubmitButton", "aiScreenshotHintButton",
     "taskAiDropzone", "taskAiDropzoneBody", "taskAiDropzoneStatus", "taskAiImageInput", "taskAiPickImageButton",
     "aiBatchDraftDialog", "aiBatchDraftForm", "aiBatchDraftTitle", "aiBatchDraftHint", "aiBatchDraftList", "aiBatchSelectAllButton", "aiBatchCreateButton",
@@ -652,7 +652,23 @@ function updateTaskRecords(id, updater) {
 function bindEvents() {
   bindDialogDismissControls();
   ensureGanttContextMenu();
-  el.exportButton.addEventListener("click", () => el.exportDialog.showModal());
+  el.exportButton.addEventListener("click", () => {
+    syncExportPeriodInputs(el.exportRangePreset?.value || "all");
+    el.exportDialog.showModal();
+  });
+  el.exportRangePreset?.addEventListener("change", () => {
+    syncExportPeriodInputs(el.exportRangePreset.value || "all");
+  });
+  el.exportPeriodStart?.addEventListener("change", () => {
+    if (el.exportRangePreset && el.exportRangePreset.value !== "custom") {
+      el.exportRangePreset.value = "custom";
+    }
+  });
+  el.exportPeriodEnd?.addEventListener("change", () => {
+    if (el.exportRangePreset && el.exportRangePreset.value !== "custom") {
+      el.exportRangePreset.value = "custom";
+    }
+  });
   el.importButton?.addEventListener("click", () => importAllData());
   el.progressReviewButton.addEventListener("click", openProgressReview);
   el.progressReviewSearch?.addEventListener("input", () => filterProgressReviewCards());
@@ -669,9 +685,25 @@ function bindEvents() {
   });
   el.exportForm.addEventListener("submit", event => {
     event.preventDefault();
-    const format = el.exportFormat?.value === "xlsx" ? "xlsx" : "json";
+    const rawFormat = el.exportFormat?.value;
+    const format = rawFormat === "xlsx" ? "xlsx" : (rawFormat === "html" ? "html" : "json");
+    const preset = el.exportRangePreset?.value || "all";
+    let period = null;
+    if (preset !== "all") {
+      const start = String(el.exportPeriodStart?.value || "").trim();
+      const end = String(el.exportPeriodEnd?.value || "").trim();
+      if (!start && !end) {
+        showToast("请选择导出的开始或结束日期");
+        return;
+      }
+      if (start && end && start > end) {
+        showToast("开始日期不能晚于结束日期");
+        return;
+      }
+      period = { start, end };
+    }
     el.exportDialog.close();
-    void exportAllData(format).catch(error => {
+    void exportAllData(format, period).catch(error => {
       console.error(error);
       showToast(`导出失败：${error?.message || error || "未知错误"}`);
     });
@@ -1006,6 +1038,9 @@ function bindEvents() {
     });
   });
   bindRichNoteEditor(el.taskBusinessBackground);
+  bindRichNoteEditor(el.taskDeliveryNote);
+  bindRichNoteEditor(el.entryMeetingMinutes);
+  bindRichNoteEditor(el.progressQuickNote);
   bindWorkHourDateTimeDefault(el.taskActualStart, "start");
   bindWorkHourDateTimeDefault(el.taskActualEnd, "end");
   // 目标完成 / 会议开始：点选输入框时同样先带出当天+默认工时，与实际开始/结束一致。
@@ -3168,7 +3203,11 @@ async function askAi() {
     if (!tables.length && intent === "list" && typeof AiQueryPolicy?.formatLocalListAnswer === "function") {
       tables = AiQueryPolicy.formatLocalListAnswer(context, question).tables || [];
     }
-    const displayText = parsed.displayText || rawText || "AI 没有返回可显示的结果。";
+    let displayText = parsed.displayText || rawText || "AI 没有返回可显示的结果。";
+    // 模型常把明细只放进 everytime-tables；聊天区补全可读列表，避免只剩标题。
+    if (tables.length && typeof AiAnswerPolicy?.enrichDisplayTextWithTables === "function") {
+      displayText = AiAnswerPolicy.enrichDisplayTextWithTables(displayText, tables);
+    }
     updateAiChat(pendingIndex, displayText, { tables, pending: false });
     el.aiStatus.textContent = tables.length
       ? `已完成。可下载 Excel（${tables.length} 张表）。可继续提问。`
@@ -6356,7 +6395,7 @@ function openTaskDialog(task = null, options = {}) {
   // UI merges background / reason / description; originals stay in data until user saves.
   setRichNoteEditorValue(el.taskBusinessBackground, mergeTaskContextText(task));
   el.taskProblemReason.value = task?.problemReason || "";
-  el.taskDeliveryNote.value = plainTextFromDeliveryNote(task?.deliveryNote || "");
+  setRichNoteEditorValue(el.taskDeliveryNote, task?.deliveryNote || "");
   el.taskDescription.value = task?.description || "";
   el.taskRecurringUntil.value = task?.recurrence?.until || defaultRecurringUntil(task?.dueDate || state.selectedDate);
   fillParentOptions(task);
@@ -6804,6 +6843,14 @@ function saveTask() {
   } catch (error) {
     return showTaskFieldError(el.taskBusinessBackground, error?.message || "背景与说明过大，请减少图片后再保存");
   }
+  let deliveryNote = editing?.task?.deliveryNote || "";
+  if (el.taskDeliveryNote) {
+    try {
+      deliveryNote = getRichNoteEditorValue(el.taskDeliveryNote);
+    } catch (error) {
+      return showTaskFieldError(el.taskDeliveryNote, error?.message || "进度说明过大，请减少图片后再保存");
+    }
+  }
   const payload = {
     title: TaskStatusPolicy.stripTrackingTitleSuffix?.(el.taskTitleInput.value.trim())
       || el.taskTitleInput.value.trim(),
@@ -6831,10 +6878,8 @@ function saveTask() {
     businessBackground,
     // Consolidated into businessBackground on save so reopen won't duplicate.
     problemReason: "",
-    // 进度说明可编辑；改期日志也会追加到此。交付拆解仍用下级任务。
-    deliveryNote: el.taskDeliveryNote
-      ? String(el.taskDeliveryNote.value || "").trim()
-      : (editing?.task?.deliveryNote || ""),
+    // 进度说明可编辑（支持富文本与截图）；改期日志也会追加到此。交付拆解仍用下级任务。
+    deliveryNote,
     recurrence: monthlySelected ? {
       frequency: "monthly",
       dayOfMonth: dueParts.dueDate ? Number(dueParts.dueDate.slice(-2)) : null,
@@ -6865,8 +6910,14 @@ function saveTask() {
     });
     payload.dueRescheduleCount = reschedule.count;
     if (reschedule.changed) {
-      payload.deliveryNote = reschedule.deliveryNote;
-      if (el.taskDeliveryNote) el.taskDeliveryNote.value = reschedule.deliveryNote;
+      const addedLine = reschedule.noteLine || String(reschedule.deliveryNote || "").split(/\r?\n/).pop() || "";
+      if (RichNotePolicy?.containsMarkup?.(payload.deliveryNote || "") && addedLine) {
+        const merged = RichNotePolicy.appendRichNote(payload.deliveryNote, addedLine);
+        payload.deliveryNote = merged.changed ? merged.value : payload.deliveryNote;
+      } else {
+        payload.deliveryNote = reschedule.deliveryNote;
+      }
+      if (el.taskDeliveryNote) setRichNoteEditorValue(el.taskDeliveryNote, payload.deliveryNote);
     }
   } else {
     payload.dueRescheduleCount = Math.max(0, Number(editing?.task?.dueRescheduleCount) || 0);
@@ -7034,9 +7085,9 @@ function openProgressQuickUpdate(task) {
   progressQuickTaskId = task.id;
   if (el.progressQuickTitle) el.progressQuickTitle.textContent = task.title || "更新进度";
   if (el.progressQuickStats) el.progressQuickStats.innerHTML = formatProgressStatsHtml(task);
-  if (el.progressQuickNote) el.progressQuickNote.value = "";
+  setRichNoteEditorValue(el.progressQuickNote, "");
   const preview = typeof TaskWorkPolicy?.recentProgressPreview === "function"
-    ? TaskWorkPolicy.recentProgressPreview(plainTextFromDeliveryNote(task.deliveryNote || ""), 3)
+    ? TaskWorkPolicy.recentProgressPreview(summaryTextFromRichNote(task.deliveryNote || ""), 3)
     : [];
   if (el.progressQuickHistory) {
     if (preview.length) {
@@ -7058,21 +7109,19 @@ function saveProgressQuickUpdate() {
     progressQuickTaskId = "";
     return;
   }
-  const note = String(el.progressQuickNote?.value || "").trim();
-  if (!note) {
+  let noteHtml = "";
+  try {
+    noteHtml = getRichNoteEditorValue(el.progressQuickNote);
+  } catch (error) {
+    showToast(error?.message || "本次进度说明过大，请减少图片后重试");
+    return;
+  }
+  if (!noteHtml || (RichNotePolicy?.isEffectivelyEmpty?.(noteHtml))) {
     showToast("请填写本次进度说明");
     el.progressQuickNote?.focus?.();
     return;
   }
-  const previousPlain = plainTextFromDeliveryNote(found.task.deliveryNote || "");
-  const appended = typeof TaskWorkPolicy?.appendProgressUpdateNote === "function"
-    ? TaskWorkPolicy.appendProgressUpdateNote({
-      deliveryNote: previousPlain,
-      note,
-      now: new Date(),
-      maxChars: RichNotePolicy?.MAX_TEXT_CHARS || 4000
-    })
-    : { changed: false, deliveryNote: previousPlain };
+  const appended = appendRichProgressNote(found.task.deliveryNote || "", noteHtml, new Date());
   updateTaskRecords(found.task.id, task => {
     if (appended.changed) task.deliveryNote = appended.deliveryNote;
   });
@@ -7159,11 +7208,12 @@ function openProgressReview() {
         </div>
         <div class="review-meta">${metaParts.map(part => `<span>${escapeHtml(part)}</span>`).join("")}</div>
         ${preview.length ? `<div class="review-history" title="最近进度说明">${escapeHtml(preview.join(" · "))}</div>` : ""}
-        <label class="review-note-label">
-          <span>本次说明</span>
-          <textarea class="review-delivery-note" rows="2" maxlength="800" placeholder="写完保存即追加；不改历史"></textarea>
-        </label>`;
+        <div class="review-note-label rich-note-field">
+          <span class="rich-note-field-label">本次说明</span>
+          <div class="review-delivery-note rich-note-editor" contenteditable="true" role="textbox" aria-multiline="true" aria-label="本次说明" data-rich-toolbar="1" data-placeholder="写完保存即追加；支持加粗、列表与粘贴截图；不改历史"></div>
+        </div>`;
       el.progressReviewList.appendChild(card);
+      bindRichNoteEditor(card.querySelector(".review-delivery-note"));
     });
   }
   filterProgressReviewCards();
@@ -7212,25 +7262,35 @@ function saveProgressReview({ closeDialog = true } = {}) {
   const now = new Date();
   const nowIso = now.toISOString();
   const savedCards = [];
+  let overflowError = "";
   el.progressReviewList.querySelectorAll(".progress-review-card").forEach(card => {
     const found = findTask(card.dataset.taskId);
     if (!found) return;
     const noteField = card.querySelector(".review-delivery-note");
-    const note = String(noteField?.value || "").trim();
-    if (!note) return;
-    if (typeof TaskWorkPolicy?.appendProgressUpdateNote === "function") {
-      const appended = TaskWorkPolicy.appendProgressUpdateNote({
-        deliveryNote: plainTextFromDeliveryNote(found.task.deliveryNote || ""),
-        note,
-        now,
-        maxChars: RichNotePolicy?.MAX_TEXT_CHARS || 4000
+    let noteHtml = "";
+    try {
+      noteHtml = noteField?.isContentEditable
+        ? getRichNoteEditorValue(noteField)
+        : String(noteField?.value || "").trim();
+    } catch (error) {
+      overflowError = error?.message || "本次说明过大，请减少图片后重试";
+      return;
+    }
+    if (!noteHtml || RichNotePolicy?.isEffectivelyEmpty?.(noteHtml)) return;
+    const appended = appendRichProgressNote(found.task.deliveryNote || "", noteHtml, now);
+    if (appended.changed) {
+      updateTaskRecords(found.task.id, task => {
+        task.deliveryNote = appended.deliveryNote;
       });
-      if (appended.changed) found.task.deliveryNote = appended.deliveryNote;
     }
     refreshTaskStatusForId(found.task.id);
     found.task.updatedAt = nowIso;
     savedCards.push(card);
   });
+  if (overflowError) {
+    showToast(overflowError);
+    return;
+  }
   if (!savedCards.length) {
     showToast("请先填写至少一条本次说明");
     const firstNote = el.progressReviewList?.querySelector(
@@ -11078,16 +11138,12 @@ function confirmCloseTaskChoice(mode = "only") {
     if (!task) return;
     let completionNote;
     if (thisNote) {
-      const previousPlain = plainTextFromDeliveryNote(task.deliveryNote || "");
-      const appended = typeof TaskWorkPolicy?.appendProgressUpdateNote === "function"
-        ? TaskWorkPolicy.appendProgressUpdateNote({
-          deliveryNote: previousPlain,
-          note: thisNote,
-          now: completedAt ? new Date(completedAt) : new Date(),
-          maxChars: RichNotePolicy?.MAX_TEXT_CHARS || 4000
-        })
-        : { changed: true, deliveryNote: previousPlain ? `${previousPlain}\n${thisNote}` : thisNote };
-      completionNote = appended.changed ? appended.deliveryNote : previousPlain;
+      const appended = appendRichProgressNote(
+        task.deliveryNote || "",
+        thisNote,
+        completedAt ? new Date(completedAt) : new Date()
+      );
+      completionNote = appended.changed ? appended.deliveryNote : (task.deliveryNote || "");
     }
     toggleTaskCompletion(task, {
       createFollowUp: closeMode === "tracking",
@@ -12402,6 +12458,7 @@ function openEntryDialog(hour, entry = null, dateKey = null) {
       title: linkedTask?.title || entry?.title || ""
     })
     : (entry?.note && entry.note !== (linkedTask?.title || entry.title) ? entry.note : "") || "";
+  setRichNoteEditorValue(el.entryMeetingMinutes, entry?.meetingMinutes || "");
   fillCategorySelect(el.entryCategory, { selected: category, includeMeeting: true });
   updateEntryTypeControls();
   el.deleteEntryButton.classList.toggle("hidden", !isEditing);
@@ -12487,12 +12544,21 @@ function saveEntry() {
   const note = typeof TaskWorkPolicy?.normalizeEntryNote === "function"
     ? TaskWorkPolicy.normalizeEntryNote({ note: rawNote, title })
     : (rawNote && rawNote !== title ? rawNote : "");
+  let meetingMinutes = "";
+  if (entryType === "calendar" && el.entryMeetingMinutes) {
+    try {
+      meetingMinutes = getRichNoteEditorValue(el.entryMeetingMinutes);
+    } catch (error) {
+      return showToast(error?.message || "会议结论与纪要过大，请减少图片后再保存");
+    }
+  }
   const payload = {
     title,
     start: Number(el.entryStart.value),
     end: Number(el.entryEnd.value),
     owner: entryType === "calendar" ? (el.entryOwner?.value || "").trim().slice(0, 80) : "",
     note,
+    meetingMinutes,
     color,
     category,
     entryType
@@ -13202,6 +13268,7 @@ function updateEntryFieldLocks() {
 
   document.getElementById("entryTitleField")?.classList.toggle("hidden", !showTitleField);
   document.getElementById("entryOwnerField")?.classList.toggle("hidden", !isMeeting);
+  el.entryMeetingMinutesField?.classList.toggle("hidden", !isMeeting);
   const titleLabel = document.getElementById("entryTitleLabel");
   if (titleLabel) {
     const linkSelected = String(el.entryTaskLink?.value || "").trim();
@@ -14005,13 +14072,19 @@ function applyInvestmentNoteToTask(taskId, { dateKey = "", start = 0, end = 0, n
       maxChars: RichNotePolicy?.MAX_TEXT_CHARS || 4000
     });
     if (!result.changed) return;
-    task.deliveryNote = result.deliveryNote;
+    if (RichNotePolicy?.containsMarkup?.(task.deliveryNote || "") && result.line) {
+      const merged = RichNotePolicy.appendRichNote(task.deliveryNote, result.line);
+      if (merged.changed) task.deliveryNote = merged.value;
+    } else {
+      task.deliveryNote = result.deliveryNote;
+    }
     task.updatedAt = new Date().toISOString();
     changed = true;
   });
   if (changed && state.editingTaskId === taskId && el.taskDeliveryNote) {
-    el.taskDeliveryNote.value = plainTextFromDeliveryNote(
-      findTask(taskId)?.task?.deliveryNote || el.taskDeliveryNote.value || ""
+    setRichNoteEditorValue(
+      el.taskDeliveryNote,
+      findTask(taskId)?.task?.deliveryNote || ""
     );
   }
   return changed;
@@ -14718,15 +14791,35 @@ function scheduledDateTimeIso(dateKey, decimalHour) {
   return date.toISOString();
 }
 
-async function exportAllData(format = "json") {
+function syncExportPeriodInputs(preset = "all") {
+  const showRange = preset !== "all";
+  el.exportPeriodRange?.classList.toggle("hidden", !showRange);
+  if (!showRange) return;
+  const resolved = typeof RichExportPolicy?.resolveExportPeriodPreset === "function"
+    ? RichExportPolicy.resolveExportPeriodPreset(preset, state.selectedDate || toDateKey(new Date()))
+    : { start: toDateKey(new Date()), end: toDateKey(new Date()) };
+  if (preset !== "custom") {
+    if (el.exportPeriodStart) el.exportPeriodStart.value = resolved.start || "";
+    if (el.exportPeriodEnd) el.exportPeriodEnd.value = resolved.end || "";
+  } else {
+    if (el.exportPeriodStart && !el.exportPeriodStart.value) el.exportPeriodStart.value = resolved.start || "";
+    if (el.exportPeriodEnd && !el.exportPeriodEnd.value) el.exportPeriodEnd.value = resolved.end || "";
+  }
+}
+
+async function exportAllData(format = "json", period = null) {
   const wantsExcel = format === "xlsx";
+  const wantsHtml = format === "html";
   const noteText = value => {
+    if (typeof RichNotePolicy !== "undefined" && RichNotePolicy.summaryTextFromNote) {
+      return RichNotePolicy.summaryTextFromNote(value || "");
+    }
     if (typeof RichNotePolicy !== "undefined" && RichNotePolicy.plainTextFromNote) {
       return RichNotePolicy.plainTextFromNote(value || "");
     }
     return String(value || "").replace(/<[^>]+>/g, " ").trim();
   };
-  const tasks = getAllTasks().map(({ task, dateKey }) => {
+  const allTasks = getAllTasks().map(({ task, dateKey }) => {
     const row = {
       id: task.id, title: task.title, planDate: dateKey, dueDate: task.dueDate, dueTime: task.dueTime,
       owner: task.owner, parentId: task.parentId || null, priority: task.priority, status: task.status,
@@ -14745,20 +14838,42 @@ async function exportAllData(format = "json") {
       description: String(row.description || "").slice(0, 32000)
     };
   });
-  const schedules = Object.entries(state.data).flatMap(([date, day]) =>
+  const allSchedules = Object.entries(state.data).flatMap(([date, day]) =>
     (day.entries || []).map(entry => ({
       date,
       plannedDurationHours: entry.end - entry.start,
       durationHours: getEntryInvestedHours(date, entry),
-      ...entry
+      ...entry,
+      meetingMinutes: wantsExcel
+        ? noteText(entry.meetingMinutes || "")
+        : (entry.meetingMinutes || "")
     }))
   );
-  const notes = Object.entries(state.data).filter(([, day]) => day.note).map(([date, day]) => ({ date, note: day.note }));
-  const data = wantsExcel
+  const allNotes = Object.entries(state.data).filter(([, day]) => day.note).map(([date, day]) => ({ date, note: day.note }));
+  const scoped = (period && (period.start || period.end) && typeof RichExportPolicy?.filterExportDataByPeriod === "function")
+    ? RichExportPolicy.filterExportDataByPeriod({
+      tasks: allTasks,
+      schedules: allSchedules,
+      notes: allNotes,
+      data: state.data,
+      period
+    })
+    : { tasks: allTasks, schedules: allSchedules, notes: allNotes, data: state.data, period: null };
+  const tasks = scoped.tasks;
+  const schedules = scoped.schedules;
+  const notes = scoped.notes;
+  const scopedStore = scoped.data;
+  const activePeriod = scoped.period;
+  if (activePeriod && !tasks.length && !schedules.length && !notes.length) {
+    showToast(`所选期间（${activePeriod.label}）内没有可导出的记录`);
+    return;
+  }
+  const data = (wantsExcel || wantsHtml)
     ? {
-      format: "today-planner-export",
+      format: wantsHtml ? "today-planner-rich-report" : "today-planner-export",
       version: 1,
       exportedAt: new Date().toISOString(),
+      period: activePeriod,
       tasks,
       schedules,
       notes
@@ -14767,16 +14882,25 @@ async function exportAllData(format = "json") {
       format: "today-planner-backup",
       version: 1,
       exportedAt: new Date().toISOString(),
-      recordCount: countPlannerRecords(state.data),
-      data: state.data,
+      period: activePeriod,
+      recordCount: countPlannerRecords(scopedStore),
+      data: scopedStore,
       tasks,
       schedules,
       notes
     };
-  const extension = wantsExcel ? "xlsx" : "json";
-  const filename = `今日日程-全部数据-${toDateKey(new Date())}.${extension}`;
+  const extension = wantsExcel ? "xlsx" : (wantsHtml ? "html" : "json");
+  const periodSlug = activePeriod
+    ? `${activePeriod.start || "起"}至${activePeriod.end || "止"}`
+    : toDateKey(new Date());
+  const filename = wantsHtml
+    ? `今日日程-富文本报告-${periodSlug}.html`
+    : (activePeriod
+      ? `今日日程-数据-${periodSlug}.${extension}`
+      : `今日日程-全部数据-${periodSlug}.${extension}`);
   if (window.desktopAPI?.exportData) {
-    const saved = await window.desktopAPI.exportData(filename, wantsExcel ? "xlsx" : "json", data);
+    const targetFormat = wantsExcel ? "xlsx" : (wantsHtml ? "html" : "json");
+    const saved = await window.desktopAPI.exportData(filename, targetFormat, data);
     if (saved && typeof saved === "object") {
       if (saved.canceled) {
         showToast("已取消导出");
@@ -14786,9 +14910,13 @@ async function exportAllData(format = "json") {
         showToast(`导出失败：${saved.error || "未知错误"}`);
         return;
       }
-      showToast(wantsExcel
-        ? `Excel 已导出（任务 ${saved.taskCount || tasks.length} / 日程 ${saved.scheduleCount || schedules.length}）`
-        : "全部数据已导出");
+      if (wantsExcel) {
+        showToast(`Excel 已导出（任务 ${saved.taskCount || tasks.length} / 日程 ${saved.scheduleCount || schedules.length}）`);
+      } else if (wantsHtml) {
+        showToast(`富文本报告已导出（任务 ${saved.taskCount || tasks.length} / 日程 ${saved.scheduleCount || schedules.length}）`);
+      } else {
+        showToast("全部数据已导出");
+      }
       return;
     }
     showToast(saved ? "全部数据已导出" : "已取消导出");
@@ -14798,15 +14926,19 @@ async function exportAllData(format = "json") {
     showToast("Excel 导出请从桌面应用使用");
     return;
   }
-  const content = JSON.stringify(data, null, 2);
-  const blob = new Blob([content], { type: "application/json;charset=utf-8" });
+  const content = wantsHtml && typeof RichExportPolicy?.buildRichHtmlReport === "function"
+    ? RichExportPolicy.buildRichHtmlReport(data)
+    : JSON.stringify(data, null, 2);
+  const blob = new Blob([content], {
+    type: wantsHtml ? "text/html;charset=utf-8" : "application/json;charset=utf-8"
+  });
   const url = URL.createObjectURL(blob);
   const link = document.createElement("a");
   link.href = url;
   link.download = filename;
   link.click();
   setTimeout(() => URL.revokeObjectURL(url), 1000);
-  showToast("全部数据已导出");
+  showToast(wantsHtml ? "富文本报告已导出" : "全部数据已导出");
 }
 
 async function applyImportedPlannerData(data, recordCount) {
@@ -15248,9 +15380,137 @@ async function insertCompressedImageIntoRichNote(editor, fileOrBlob) {
   }
 }
 
+function summaryTextFromRichNote(value) {
+  if (typeof RichNotePolicy !== "undefined" && RichNotePolicy.summaryTextFromNote) {
+    return RichNotePolicy.summaryTextFromNote(value || "");
+  }
+  return plainTextFromDeliveryNote(value || "");
+}
+
+function appendRichProgressNote(existingNote, additionNote, now = new Date()) {
+  const rawAdd = String(additionNote || "").trim();
+  if (!rawAdd || RichNotePolicy?.isEffectivelyEmpty?.(rawAdd)) {
+    return { changed: false, deliveryNote: String(existingNote || "") };
+  }
+  const hasRich = Boolean(
+    RichNotePolicy?.containsMarkup?.(existingNote || "")
+    || RichNotePolicy?.containsMarkup?.(rawAdd)
+  );
+  if (!hasRich && typeof TaskWorkPolicy?.appendProgressUpdateNote === "function") {
+    return TaskWorkPolicy.appendProgressUpdateNote({
+      deliveryNote: plainTextFromDeliveryNote(existingNote || ""),
+      note: rawAdd,
+      now,
+      maxChars: RichNotePolicy?.MAX_TEXT_CHARS || 8000
+    });
+  }
+  const clock = typeof TaskWorkPolicy?.formatProgressClock === "function"
+    ? TaskWorkPolicy.formatProgressClock(now)
+    : `${toDateKey(now)} ${String(now.getHours()).padStart(2, "0")}:${String(now.getMinutes()).padStart(2, "0")}`;
+  const prefix = `【${clock}】`;
+  if (typeof RichNotePolicy?.appendRichNote === "function") {
+    const merged = RichNotePolicy.appendRichNote(existingNote || "", rawAdd, { prefix });
+    return { changed: merged.changed, deliveryNote: merged.value };
+  }
+  const prev = String(existingNote || "").trim();
+  return { changed: true, deliveryNote: prev ? `${prev}\n${prefix} ${rawAdd}` : `${prefix} ${rawAdd}` };
+}
+
+async function ocrImagesInRichNoteEditor(editor, triggerButton) {
+  if (!editor) return;
+  if (!window.desktopAPI?.aiOcrImage) {
+    showToast("图片转文字需要在桌面版中启用 AI 助手");
+    return;
+  }
+  const html = editor.innerHTML || "";
+  const images = typeof RichNotePolicy?.extractInlineImages === "function"
+    ? RichNotePolicy.extractInlineImages(html)
+    : [];
+  if (!images.length) {
+    showToast("请先粘贴至少一张截图到编辑框中");
+    return;
+  }
+  const originalLabel = triggerButton?.textContent || "识别图片文字";
+  if (triggerButton) {
+    triggerButton.disabled = true;
+    triggerButton.textContent = `识别中 (0/${images.length})…`;
+  }
+  try {
+    const extracted = [];
+    for (let i = 0; i < images.length; i += 1) {
+      if (triggerButton) triggerButton.textContent = `识别中 (${i + 1}/${images.length})…`;
+      const result = await window.desktopAPI.aiOcrImage({
+        dataUrl: images[i],
+        today: toDateKey(new Date())
+      });
+      const text = String(result?.text || "").trim();
+      if (text) {
+        extracted.push(images.length > 1 ? `【截图 ${i + 1} 文字】\n${text}` : `【截图文字】\n${text}`);
+      }
+    }
+    if (!extracted.length) {
+      showToast("未从截图中识别到文字");
+      return;
+    }
+    const blockHtml = `<div><br><blockquote>${escapeHtml(extracted.join("\n\n")).replace(/\r?\n/g, "<br>")}</blockquote></div>`;
+    editor.innerHTML = RichNotePolicy.sanitizeNoteHtml(`${editor.innerHTML || ""}${blockHtml}`);
+    syncRichNoteEmptyState(editor);
+    showToast(`已识别 ${extracted.length} 张截图文字并附在下方`);
+  } catch (error) {
+    showToast(error?.message || "截图文字识别失败");
+  } finally {
+    if (triggerButton) {
+      triggerButton.disabled = false;
+      triggerButton.textContent = originalLabel;
+    }
+  }
+}
+
+function attachRichNoteToolbar(editor) {
+  if (!editor || editor.dataset.richToolbar !== "1") return;
+  if (editor.previousElementSibling?.classList?.contains("rich-note-toolbar")) return;
+  const toolbar = document.createElement("div");
+  toolbar.className = "rich-note-toolbar";
+  const commands = [
+    { label: "B", title: "加粗", cmd: "bold" },
+    { label: "• 列表", title: "无序列表", cmd: "insertUnorderedList" },
+    { label: "1. 编号", title: "有序列表", cmd: "insertOrderedList" },
+    { label: "引用", title: "引用块", cmd: "formatBlock", value: "blockquote" },
+    { label: "清格式", title: "清除选中格式", cmd: "removeFormat" }
+  ];
+  commands.forEach(item => {
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "rich-note-tool-btn";
+    btn.textContent = item.label;
+    btn.title = item.title;
+    btn.addEventListener("mousedown", event => {
+      event.preventDefault();
+      editor.focus();
+      try {
+        document.execCommand(item.cmd, false, item.value || null);
+      } catch { /* ignore */ }
+      syncRichNoteEmptyState(editor);
+    });
+    toolbar.appendChild(btn);
+  });
+  const ocrBtn = document.createElement("button");
+  ocrBtn.type = "button";
+  ocrBtn.className = "rich-note-tool-btn is-ocr";
+  ocrBtn.textContent = "识别图片文字";
+  ocrBtn.title = "用已配置的 AI 视觉模型把框内截图转为文字附在下方（便于 Excel 导出与搜索）";
+  ocrBtn.addEventListener("click", event => {
+    event.preventDefault();
+    void ocrImagesInRichNoteEditor(editor, ocrBtn);
+  });
+  toolbar.appendChild(ocrBtn);
+  editor.parentNode?.insertBefore(toolbar, editor);
+}
+
 function bindRichNoteEditor(editor) {
   if (!editor || editor.dataset.richNoteBound === "1") return;
   editor.dataset.richNoteBound = "1";
+  attachRichNoteToolbar(editor);
   syncRichNoteEmptyState(editor);
   editor.addEventListener("input", () => syncRichNoteEmptyState(editor));
   editor.addEventListener("blur", () => {
@@ -15271,6 +15531,15 @@ function bindRichNoteEditor(editor) {
         if (file) await insertCompressedImageIntoRichNote(editor, file);
       }
       return;
+    }
+    const pastedHtml = String(event.clipboardData?.getData("text/html") || "");
+    if (pastedHtml && typeof RichNotePolicy?.sanitizeNoteHtml === "function") {
+      const cleaned = RichNotePolicy.sanitizeNoteHtml(pastedHtml);
+      if (cleaned) {
+        event.preventDefault();
+        insertHtmlAtRichNoteCursor(editor, cleaned);
+        return;
+      }
     }
     event.preventDefault();
     const text = String(event.clipboardData?.getData("text/plain") || "");

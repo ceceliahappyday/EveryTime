@@ -10,6 +10,7 @@ const AiProviderPolicy = require("./ai-provider-policy.js");
 const AiTaskDraftPolicy = require("./ai-task-draft-policy.js");
 const WindowBoundsPolicy = require("./window-bounds-policy.js");
 const ExcelExportPolicy = require("./excel-export-policy.js");
+const RichExportPolicy = require("./rich-export-policy.js");
 
 let mainWindow;
 let locked = false;
@@ -400,6 +401,7 @@ if (singleInstanceLock) app.whenReady().then(() => {
   });
   ipcMain.handle("ai:ask", async (_event, payload) => askAi(payload || {}));
   ipcMain.handle("ai:extract-task", async (_event, payload) => extractAiTask(payload || {}));
+  ipcMain.handle("ai:ocr-image", async (_event, payload) => ocrAiImage(payload || {}));
   ipcMain.handle("ai:detect-provider", (_event, payload) => detectAiProvider(payload || {}));
   ipcMain.handle("ai:list-models", async (_event, payload) => listAiModels(payload || {}));
   ipcMain.handle("ai:list-providers", () => Object.values(AiProviderPolicy.PROVIDERS).map(item => ({
@@ -546,24 +548,28 @@ if (singleInstanceLock) app.whenReady().then(() => {
       const exportDir = defaultExportDir();
       try { fs.mkdirSync(exportDir, { recursive: true }); } catch {}
       const wantsExcel = format === "xlsx";
+      const wantsHtml = format === "html";
+      const filters = wantsExcel
+        ? [{ name: "Excel 工作簿", extensions: ["xlsx"] }]
+        : (wantsHtml
+          ? [{ name: "富文本网页报告", extensions: ["html"] }]
+          : [{ name: "JSON 数据文件", extensions: ["json"] }]);
       const result = await dialog.showSaveDialog(mainWindow, {
         title: "导出全部日程数据",
         defaultPath: path.join(exportDir, filename),
-        filters: wantsExcel
-          ? [{ name: "Excel 工作簿", extensions: ["xlsx"] }]
-          : [{ name: "JSON 数据文件", extensions: ["json"] }]
+        filters
       });
       if (result.canceled || !result.filePath) return { ok: false, canceled: true };
-      if (!wantsExcel) {
+      if (!wantsExcel && !wantsHtml) {
         fs.writeFileSync(result.filePath, JSON.stringify(data, null, 2), "utf8");
         return { ok: true, filePath: result.filePath };
       }
-      const target = ExcelExportPolicy.ensureXlsxPath(result.filePath);
       let payload = data;
+      const hasExplicitPeriod = Boolean(data?.period?.start || data?.period?.end);
       const hasRows = Array.isArray(payload?.tasks) && payload.tasks.length
         || Array.isArray(payload?.schedules) && payload.schedules.length
         || Array.isArray(payload?.notes) && payload.notes.length;
-      if (!hasRows) {
+      if (!hasRows && !hasExplicitPeriod) {
         const store = (() => {
           const file = plannerDataPath();
           if (!fs.existsSync(file)) return {};
@@ -572,6 +578,24 @@ if (singleInstanceLock) app.whenReady().then(() => {
         })();
         payload = ExcelExportPolicy.buildExportDataFromStore(store);
       }
+      if (!hasRows && hasExplicitPeriod) {
+        return { ok: false, error: "所选期间内没有可导出的任务或日程记录" };
+      }
+      if (wantsHtml) {
+        const target = RichExportPolicy.ensureHtmlPath(result.filePath);
+        const html = RichExportPolicy.buildRichHtmlReport({
+          ...payload,
+          exportedAt: data?.exportedAt || new Date().toISOString()
+        });
+        fs.writeFileSync(target, html, "utf8");
+        return {
+          ok: true,
+          filePath: target,
+          taskCount: (payload.tasks || []).length,
+          scheduleCount: (payload.schedules || []).length
+        };
+      }
+      const target = ExcelExportPolicy.ensureXlsxPath(result.filePath);
       const written = await ExcelExportPolicy.writeExcelFile(target, payload);
       fs.writeFileSync(written.target, written.buffer);
       return {
@@ -1324,6 +1348,53 @@ async function extractAiTask(payload = {}) {
     referenceDateKey: payload.today || ""
   });
   return { drafts, draft: drafts[0] || null };
+}
+
+async function ocrAiImage(payload = {}) {
+  const settings = loadSettings();
+  if (settings.aiEnabled === false) throw new Error("请先在设置中启用 AI 任务助手");
+  const apiKey = decryptAiKey(settings);
+  if (!apiKey) throw new Error("请先在设置中填写 API Key");
+  const parts = AiTaskDraftPolicy.buildVisionUserParts({
+    note: payload.hint || "请准确提取图片中的文字内容，保留原有条目结构与关键数据，用简洁中文纯文本输出，不要寒暄或添加多余解释。",
+    imageBase64: payload.imageBase64 || payload.dataUrl || "",
+    mimeType: payload.mimeType || "",
+    today: payload.today || ""
+  });
+  if (!parts.base64) throw new Error("未检测到可识别的图片");
+  const provider = resolveAiProviderForSettings(apiKey, settings);
+  const effectiveBase = aiEffectiveBase(provider, settings);
+  const primaryModel = AiProviderPolicy.resolveModelId(settings.aiModel || provider.defaultModel, provider);
+  const buildOcrRequest = modelId => AiProviderPolicy.buildChatRequest({
+    provider,
+    apiKey,
+    baseUrl: effectiveBase,
+    model: modelId,
+    mode: "extract_task",
+    systemPrompt: "你是高精度 OCR 与会议/任务截图文字整理助手。只输出从图片中识别到的真实文字和要点，不编造、不输出思考过程。",
+    userText: "请提取这张截图中的文字内容，保留分点与关键结论/数据，直接输出纯文本。",
+    images: [{ mimeType: parts.mimeType, base64: parts.base64 }]
+  });
+  let request = buildOcrRequest(primaryModel);
+  let { response, body } = await fetchProviderJson(request, provider, { settings });
+  const tokenhubLike = isTokenHubLike(provider, settings);
+  if (
+    !response.ok
+    && tokenhubLike
+    && isTokenHubMaasFormatError(response.status, body)
+    && /kimi[-_]k3/i.test(primaryModel)
+    && primaryModel.toLowerCase() !== "kimi-k2.6"
+  ) {
+    request = buildOcrRequest("kimi-k2.6");
+    ({ response, body } = await fetchProviderJson(request, provider, { settings }));
+  }
+  if (!response.ok) {
+    const message = providerErrorMessage(body, response.status, provider, settings, { requestUrl: request.url });
+    throw new Error(message || "图片文字识别失败");
+  }
+  const text = String(AiProviderPolicy.extractChatText(body, provider) || extractResponseText(body) || "").trim();
+  if (!text) throw new Error("AI 未识别出文字内容，请确认当前模型支持识图");
+  return { text };
 }
 
 function saveSettings(nextSettings) {

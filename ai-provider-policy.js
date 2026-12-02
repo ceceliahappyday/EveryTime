@@ -11,7 +11,7 @@
     "问「本周/这周新增」时按 createdDate/createdAtIso 落在 period 内统计（也可用 metrics.createdInPeriodCount）；问「本周投入了哪些」时按 workLogs/workSessions 的 date 筛选，不要用 dueDate 冒充发生日。",
     "metrics 是 period 内工时汇总真源（totalInvestedHours/taskWorkHours/meetingHours/meetingSharePercent）；禁止自行重算这些汇总值，但明细可按 date 列举。",
     "若有近期对话，结合上下文理解指代。不要编造；不要输出思考过程。用简洁中文。",
-    "适合表格时：短文字 + Markdown 表 + everytime-tables 代码块便于导出 Excel。",
+    "适合表格时：正文必须先写可读明细（条目列表或 Markdown 表），再附 everytime-tables 代码块供导出 Excel；禁止只写「会议明细/任务明细」标题而把内容只放进表格块。",
     "everytime-tables 示例：",
     "```everytime-tables",
     '{"tables":[{"name":"未完成任务","headers":["任务","状态","截止日期","投入工时"],"rows":[["示例","进行中","2026-10-08",1.5]]}]}',

@@ -10,6 +10,9 @@
 
   function plainNote(value) {
     try {
+      if (typeof RichNotePolicy?.summaryTextFromNote === "function") {
+        return String(RichNotePolicy.summaryTextFromNote(value) || "").slice(0, EXCEL_CELL_MAX);
+      }
       return String(RichNotePolicy?.plainTextFromNote?.(value) || value || "").slice(0, EXCEL_CELL_MAX);
     } catch {
       return String(value || "").replace(/<[^>]+>/g, " ").slice(0, EXCEL_CELL_MAX);
@@ -199,6 +202,7 @@
         ...entry,
         title: clip(entry.title),
         note: clip(entry.note),
+        meetingMinutes: plainNote(entry.meetingMinutes),
         owner: clip(entry.owner)
       })),
       notes: normalized.notes.map(note => ({
@@ -246,16 +250,17 @@
     });
 
     addSheet(workbook, "日程记录", [
-      "日期", "开始时间", "结束时间", "计划时长", "实际投入工时", "事项", "关联任务ID", "参会人", "备注", "颜色"
+      "日期", "开始时间", "结束时间", "计划时长", "实际投入工时", "事项", "关联任务ID", "参会人", "备注", "会议结论与纪要", "颜色"
     ], payload.schedules.map(entry => [
       asDate(entry.date), decimalTime(entry.start), decimalTime(entry.end),
       Number(entry.plannedDurationHours || 0), Number(entry.durationHours || 0),
-      entry.title || "", entry.taskId || "", entry.owner || "", entry.note || "", entry.color || ""
+      entry.title || "", entry.taskId || "", entry.owner || "", entry.note || "",
+      plainNote(entry.meetingMinutes || ""), entry.color || ""
     ]), {
       dateCols: [1],
       timeCols: [2, 3],
       numberCols: [4, 5],
-      wrapCols: [6, 8, 9]
+      wrapCols: [6, 8, 9, 10]
     });
 
     addSheet(workbook, "每日备注", ["日期", "当天备注"], payload.notes.map(note => [

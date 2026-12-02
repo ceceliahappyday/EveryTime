@@ -14,6 +14,7 @@ contextBridge.exposeInMainWorld("desktopAPI", {
   saveSettings: settings => ipcRenderer.invoke("app:save-settings", settings),
   aiAsk: payload => ipcRenderer.invoke("ai:ask", payload),
   aiExtractTask: payload => ipcRenderer.invoke("ai:extract-task", payload),
+  aiOcrImage: payload => ipcRenderer.invoke("ai:ocr-image", payload),
   aiDetectProvider: payload => ipcRenderer.invoke("ai:detect-provider", payload),
   aiListModels: payload => ipcRenderer.invoke("ai:list-models", payload),
   aiListProviders: () => ipcRenderer.invoke("ai:list-providers"),

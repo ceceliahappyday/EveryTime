@@ -508,12 +508,12 @@ body.in-desktop.glass-mode .ai-batch-modal .modal-actions {
   padding: 0;
   overflow: hidden;
   flex-direction: column;
-  height: min(560px, calc(100vh - 72px));
-  max-height: min(560px, calc(100vh - 72px));
+  height: min(720px, calc(100vh - 48px));
+  max-height: min(720px, calc(100vh - 48px));
 }
 body.in-desktop #aiDialog {
-  height: min(540px, calc(100vh - 148px));
-  max-height: min(540px, calc(100vh - 148px));
+  height: min(700px, calc(100vh - 96px));
+  max-height: min(700px, calc(100vh - 96px));
 }
 #aiDialog[open] {
   display: flex;
@@ -6038,6 +6038,86 @@ body.in-desktop.glass-mode .task-close-history pre {
   height: auto;
   margin: 8px 0;
   border-radius: 8px;
+}
+.rich-note-editor ul,
+.rich-note-editor ol {
+  margin: 4px 0;
+  padding-left: 20px;
+}
+.rich-note-editor blockquote {
+  margin: 4px 0;
+  padding: 4px 10px;
+  border-left: 3px solid var(--accent);
+  background: rgba(60, 102, 85, .06);
+}
+.rich-note-field {
+  margin-top: 12px;
+}
+.rich-note-field-label {
+  display: block;
+  margin-bottom: 6px;
+  font-size: 13px;
+  color: var(--muted);
+}
+.rich-note-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+  margin-bottom: 6px;
+}
+.rich-note-tool-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 24px;
+  padding: 0 8px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: rgba(255, 255, 255, .72);
+  color: var(--ink);
+  font-size: 12px;
+  line-height: 1;
+  cursor: pointer;
+}
+.rich-note-tool-btn:hover {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+.rich-note-tool-btn[disabled] {
+  opacity: .55;
+  cursor: wait;
+}
+.rich-note-tool-btn.is-ocr {
+  margin-left: auto;
+  color: var(--accent);
+}
+#entryMeetingMinutes {
+  min-height: 108px;
+}
+#progressQuickNote {
+  min-height: 92px;
+}
+.progress-review-card .review-delivery-note.rich-note-editor {
+  min-height: 58px;
+  max-height: 180px;
+  padding: 8px 10px;
+}
+body.in-desktop.glass-mode .rich-note-field-label {
+  color: #cad8e1;
+}
+body.in-desktop.glass-mode .rich-note-tool-btn {
+  background: rgba(255, 255, 255, .08);
+  border-color: rgba(172, 211, 233, .36);
+  color: #e9f2f7;
+}
+body.in-desktop.glass-mode .rich-note-tool-btn:hover {
+  border-color: #8fe0d7;
+  color: #8fe0d7;
+}
+body.in-desktop.glass-mode .rich-note-editor blockquote {
+  border-left-color: #8fe0d7;
+  background: rgba(143, 224, 215, .10);
 }
 .danger-button {
   display: inline-flex;

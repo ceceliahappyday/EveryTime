@@ -372,6 +372,20 @@
           <textarea id="entryNote" rows="4" maxlength="360" placeholder="写这次做了什么；显示在日程块，并记入任务进度"></textarea>
         </label>
 
+        <div id="entryMeetingMinutesField" class="rich-note-field hidden">
+          <span class="rich-note-field-label">会议结论与纪要</span>
+          <div
+            id="entryMeetingMinutes"
+            class="rich-note-editor"
+            contenteditable="true"
+            role="textbox"
+            aria-multiline="true"
+            aria-label="会议结论与纪要"
+            data-rich-toolbar="1"
+            data-placeholder="记录会议形成的结论、待办分工与关键要点；支持加粗、列表与粘贴截图"
+          ></div>
+        </div>
+
         <label id="entryCategoryField">
           <span>分类</span>
           <select id="entryCategory" aria-label="日程分类">
@@ -592,6 +606,7 @@
             role="textbox"
             aria-multiline="true"
             aria-label="背景与说明"
+            data-rich-toolbar="1"
             data-placeholder="为什么做这件事？要解决什么问题？补充必要上下文即可；可直接粘贴图片"
           ></div>
         </label>
@@ -608,7 +623,16 @@
         </label>
         <label id="taskDeliveryField" class="task-context-field">
           <span>进度说明</span>
-          <textarea id="taskDeliveryNote" rows="3" maxlength="4000" placeholder="已完成什么、下一步是什么；设定/改期目标时间、投入说明会自动追加"></textarea>
+          <div
+            id="taskDeliveryNote"
+            class="rich-note-editor"
+            contenteditable="true"
+            role="textbox"
+            aria-multiline="true"
+            aria-label="进度说明"
+            data-rich-toolbar="1"
+            data-placeholder="已完成什么、下一步是什么；支持加粗、列表与粘贴截图；设定/改期目标时间、投入说明会自动追加"
+          ></div>
         </label>
         <label class="hidden" aria-hidden="true"><span>任务说明（可选）</span><textarea id="taskDescription" rows="2" maxlength="240" tabindex="-1"></textarea></label>
         <section class="task-subtasks" id="taskSubtasksSection" aria-label="下级任务">
@@ -659,10 +683,19 @@
         <button type="button" class="close-button" data-close-dialog="progressQuickDialog">×</button>
       </div>
       <div id="progressQuickStats" class="progress-quick-stats" aria-live="polite"></div>
-      <label class="progress-quick-note-field">
-        <span>本次进度说明</span>
-        <textarea id="progressQuickNote" rows="4" maxlength="800" placeholder="例如：已完成初稿，待评审"></textarea>
-      </label>
+      <div class="progress-quick-note-field rich-note-field">
+        <span class="rich-note-field-label">本次进度说明</span>
+        <div
+          id="progressQuickNote"
+          class="rich-note-editor"
+          contenteditable="true"
+          role="textbox"
+          aria-multiline="true"
+          aria-label="本次进度说明"
+          data-rich-toolbar="1"
+          data-placeholder="例如：已完成初稿，待评审；支持加粗、列表与直接粘贴截图"
+        ></div>
+      </div>
       <div class="progress-quick-history" id="progressQuickHistory" hidden></div>
       <div class="modal-actions">
         <span></span><span></span>
@@ -706,11 +739,31 @@
       <label>
         <span>文件格式</span>
         <select id="exportFormat">
-          <option value="json">JSON 备份（可用于导入恢复）</option>
-          <option value="xlsx">Excel 工作簿（仅查看，不可导入）</option>
+          <option value="json">JSON 备份（可用于导入恢复，含完整富文本与图片）</option>
+          <option value="html">富文本报告（单文件 HTML，保留排版与截图，可打印 PDF）</option>
+          <option value="xlsx">Excel 工作簿（纯文本统计，含会议纪要列，不可导入）</option>
         </select>
       </label>
-      <p class="form-hint">换电脑前请导出 JSON 备份；新电脑安装后点「导入」选择该文件即可恢复。Excel 适合查看统计，不能用于还原。</p>
+      <label>
+        <span>导出期间</span>
+        <select id="exportRangePreset">
+          <option value="all" selected>全部期间</option>
+          <option value="week">本周</option>
+          <option value="month">本月</option>
+          <option value="custom">自定义期间</option>
+        </select>
+      </label>
+      <div class="form-row hidden" id="exportPeriodRange">
+        <label>
+          <span>开始日期</span>
+          <input type="date" id="exportPeriodStart" />
+        </label>
+        <label>
+          <span>结束日期</span>
+          <input type="date" id="exportPeriodEnd" />
+        </label>
+      </div>
+      <p class="form-hint">换电脑恢复请选「JSON 备份 + 全部期间」；汇报或归档某段时间请选对应期间导出「富文本报告」或「Excel」。</p>
       <div class="modal-actions">
         <span></span><span></span>
         <button type="button" class="soft-button" data-close-dialog="exportDialog">取消</button>
@@ -1056,6 +1109,7 @@
   <script src="schedule-day-policy.js"></script>
   <script src="task-timeline-backfill-policy.js"></script>
   <script src="rich-note-policy.js"></script>
+  <script src="rich-export-policy.js"></script>
   <script src="ai-task-draft-policy.js"></script>
   <script src="ai-answer-policy.js"></script>
   <script src="ai-query-policy.js"></script>
