@@ -1,0 +1,60 @@
+{
+    "categories":  [
+                       {
+                           "id":  "work",
+                           "label":  "工作",
+                           "description":  "",
+                           "color":  "#5B9BD5",
+                           "builtin":  true
+                       },
+                       {
+                           "id":  "meeting",
+                           "label":  "会议",
+                           "description":  "",
+                           "color":  "#70AD47",
+                           "builtin":  true
+                       },
+                       {
+                           "id":  "study",
+                           "label":  "学习",
+                           "description":  "",
+                           "color":  "#A5A5A5",
+                           "builtin":  true
+                       },
+                       {
+                           "id":  "life",
+                           "label":  "生活",
+                           "description":  "",
+                           "color":  "#ED7D31",
+                           "builtin":  true
+                       },
+                       {
+                           "id":  "other",
+                           "label":  "其他",
+                           "description":  "",
+                           "color":  "#756B9D",
+                           "builtin":  true
+                       },
+                       {
+                           "id":  "新分类-4",
+                           "label":  "新分类-4",
+                           "description":  "",
+                           "color":  "#F8CBAD",
+                           "builtin":  false
+                       },
+                       {
+                           "id":  "新分类-5",
+                           "label":  "新分类-5",
+                           "description":  "",
+                           "color":  "#638576",
+                           "builtin":  false
+                       },
+                       {
+                           "id":  "新分类-6",
+                           "label":  "新分类-6",
+                           "description":  "",
+                           "color":  "#638576",
+                           "builtin":  false
+                       }
+                   ]
+}
