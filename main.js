@@ -633,12 +633,17 @@ if (singleInstanceLock) app.whenReady().then(() => {
     fs.mkdirSync(path.dirname(file), { recursive: true });
     fs.writeFileSync(file, content, "utf8");
     writePlannerBackup(content, true);
+    // Settings + categories ride along for the renderer (settings.json + local category catalog).
+    // Secrets (API keys) are never present in portable backups.
     return {
       ok: true,
       data: parsed.data,
       recordCount: parsed.recordCount,
       source: parsed.source,
       exportedAt: parsed.exportedAt || "",
+      settings: parsed.settings || null,
+      categories: parsed.categories || null,
+      version: parsed.version || 1,
       filePath: result.filePaths[0]
     };
   });
