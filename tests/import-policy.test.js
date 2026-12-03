@@ -28,6 +28,7 @@ assert.deepStrictEqual(fromBackup.data, dayData);
 assert.strictEqual(fromBackup.recordCount, 3);
 assert.strictEqual(fromBackup.settings, null);
 assert.strictEqual(fromBackup.categories, null);
+assert.strictEqual(fromBackup.preferences, null);
 
 const exportPayload = {
   format: "today-planner-export",

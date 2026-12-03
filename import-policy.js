@@ -96,7 +96,7 @@
     })() : null);
     const extras = BackupPolicy?.extractBackupExtras
       ? BackupPolicy.extractBackupExtras(payload)
-      : { settings: null, categories: null };
+      : { settings: null, categories: null, preferences: null };
 
     if (payload.format === "today-planner-backup" || payload.format === "everytime-cloud-backup") {
       if (!isDayKeyedPlannerData(payload.data)) {
@@ -110,6 +110,7 @@
         exportedAt: payload.exportedAt || payload.uploadedAt || "",
         settings: extras.settings,
         categories: extras.categories,
+        preferences: extras.preferences,
         version: Number(payload.version) || 1
       };
     }
@@ -127,6 +128,7 @@
         exportedAt: payload.exportedAt || "",
         settings: extras.settings,
         categories: extras.categories,
+        preferences: extras.preferences,
         version: Number(payload.version) || 1
       };
     }
@@ -140,6 +142,7 @@
         exportedAt: "",
         settings: extras.settings,
         categories: extras.categories,
+        preferences: extras.preferences,
         version: Number(payload.version) || 1
       };
     }

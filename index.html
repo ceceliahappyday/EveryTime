@@ -51,8 +51,8 @@
         <button class="soft-button desktop-only shell-only-focus" id="taskPanelToggle" type="button" title="显示待办清单" aria-pressed="false" hidden><i class="btn-icon" aria-hidden="true">☰</i><span class="btn-label">待办</span></button>
         <div class="header-tools-slot" id="headerToolsSlot">
           <div class="header-tools" id="headerTools">
-            <button class="soft-button" id="exportButton" type="button" title="导出全部任务和日程"><i class="btn-icon menu-ico" aria-hidden="true"><svg viewBox="0 0 16 16"><path d="M8 2.5v7.2"/><path d="M5.2 7.2 8 10l2.8-2.8"/><path d="M3.2 12.8h9.6"/></svg></i><span class="btn-label">导出</span></button>
-            <button class="soft-button" id="importButton" type="button" title="从 JSON 备份文件导入恢复"><i class="btn-icon menu-ico" aria-hidden="true"><svg viewBox="0 0 16 16"><path d="M8 10.5V3.3"/><path d="M5.2 5.8 8 3l2.8 2.8"/><path d="M3.2 12.8h9.6"/></svg></i><span class="btn-label">导入</span></button>
+            <button class="soft-button" id="exportButton" type="button" title="导出完整备份（记录、设置、分类与界面偏好）"><i class="btn-icon menu-ico" aria-hidden="true"><svg viewBox="0 0 16 16"><path d="M8 2.5v7.2"/><path d="M5.2 7.2 8 10l2.8-2.8"/><path d="M3.2 12.8h9.6"/></svg></i><span class="btn-label">导出</span></button>
+            <button class="soft-button" id="importButton" type="button" title="从 JSON 完整备份导入，恢复记录与使用体验"><i class="btn-icon menu-ico" aria-hidden="true"><svg viewBox="0 0 16 16"><path d="M8 10.5V3.3"/><path d="M5.2 5.8 8 3l2.8 2.8"/><path d="M3.2 12.8h9.6"/></svg></i><span class="btn-label">导入</span></button>
           </div>
         </div>
         <div class="header-overflow desktop-only" id="headerOverflow">
@@ -739,7 +739,7 @@
       <label>
         <span>文件格式</span>
         <select id="exportFormat">
-          <option value="json">JSON 备份（可用于导入恢复，含完整富文本与图片）</option>
+          <option value="json">JSON 完整备份（记录 + 设置 + 分类 + 界面偏好，可导入恢复）</option>
           <option value="html">富文本报告（单文件 HTML，保留排版与截图，可打印 PDF）</option>
           <option value="xlsx">Excel 工作簿（纯文本统计，含会议纪要列，不可导入）</option>
         </select>
@@ -763,7 +763,7 @@
           <input type="date" id="exportPeriodEnd" />
         </label>
       </div>
-      <p class="form-hint">换电脑恢复请选「JSON 备份 + 全部期间」；汇报或归档某段时间请选对应期间导出「富文本报告」或「Excel」。</p>
+      <p class="form-hint">换电脑请选「JSON 完整备份 + 全部期间」，导入后可恢复记录、基本设置、任务分类、甘特/筛选等界面偏好，以及 AI Key（请妥善保管备份文件）。汇报归档请导出「富文本报告」或「Excel」。</p>
       <div class="modal-actions">
         <span></span><span></span>
         <button type="button" class="soft-button" data-close-dialog="exportDialog">取消</button>
