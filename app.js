@@ -14807,6 +14807,51 @@ function syncExportPeriodInputs(preset = "all") {
   }
 }
 
+function collectUiPreferencesForBackup() {
+  const preferences = {
+    taskFilter: state.filter || (typeof TodoListPolicy?.loadSavedFilter === "function"
+      ? TodoListPolicy.loadSavedFilter()
+      : ""),
+    scheduleRevealed: !!state.scheduleRevealed,
+    ganttView: typeof GanttViewPolicy?.loadConfig === "function" ? GanttViewPolicy.loadConfig() : null,
+    ganttArrange: typeof GanttArrangePolicy?.loadConfig === "function"
+      ? (state.ganttArrangeConfig || GanttArrangePolicy.loadConfig())
+      : null,
+    ganttLabelWidth: getGanttLabelWidth?.() ?? state.ganttLabelWidth,
+    taskPanelWidth: state.taskPanelWidth ?? loadTaskPanelWidth?.()
+  };
+  return preferences;
+}
+
+async function collectBackupExtras() {
+  const categories = typeof TaskCategoryPolicy?.listCategories === "function"
+    ? TaskCategoryPolicy.listCategories()
+    : null;
+  let settings = {
+    profileName: state.profileName || "",
+    morningStart: state.morningStart,
+    morningEnd: state.morningEnd,
+    afternoonStart: state.afternoonStart,
+    afternoonEnd: state.afternoonEnd,
+    workStartHour: state.workStartHour,
+    workEndHour: state.workEndHour,
+    workdayHours: state.workdayHours,
+    ...(state.reminderSettings || {})
+  };
+  if (window.desktopAPI?.getSettings) {
+    try {
+      const desktop = await window.desktopAPI.getSettings();
+      if (desktop && typeof desktop === "object") settings = { ...settings, ...desktop };
+    } catch {
+      /* keep renderer snapshot */
+    }
+  }
+  const preferences = collectUiPreferencesForBackup();
+  return (typeof BackupPolicy?.buildBackupExtras === "function"
+    ? BackupPolicy.buildBackupExtras({ settings, categories, preferences })
+    : { settings, categories, preferences });
+}
+
 async function exportAllData(format = "json", period = null) {
   const wantsExcel = format === "xlsx";
   const wantsHtml = format === "html";
@@ -14868,6 +14913,8 @@ async function exportAllData(format = "json", period = null) {
     showToast(`所选期间（${activePeriod.label}）内没有可导出的记录`);
     return;
   }
+  const backupExtras = (!wantsExcel && !wantsHtml) ? await collectBackupExtras() : {};
+  const backupVersion = typeof BackupPolicy?.BACKUP_VERSION === "number" ? BackupPolicy.BACKUP_VERSION : 2;
   const data = (wantsExcel || wantsHtml)
     ? {
       format: wantsHtml ? "today-planner-rich-report" : "today-planner-export",
@@ -14880,14 +14927,15 @@ async function exportAllData(format = "json", period = null) {
     }
     : {
       format: "today-planner-backup",
-      version: 1,
+      version: backupVersion,
       exportedAt: new Date().toISOString(),
       period: activePeriod,
       recordCount: countPlannerRecords(scopedStore),
       data: scopedStore,
       tasks,
       schedules,
-      notes
+      notes,
+      ...backupExtras
     };
   const extension = wantsExcel ? "xlsx" : (wantsHtml ? "html" : "json");
   const periodSlug = activePeriod
@@ -14915,7 +14963,7 @@ async function exportAllData(format = "json", period = null) {
       } else if (wantsHtml) {
         showToast(`富文本报告已导出（任务 ${saved.taskCount || tasks.length} / 日程 ${saved.scheduleCount || schedules.length}）`);
       } else {
-        showToast("全部数据已导出");
+        showToast(formatBackupExportToast(backupExtras));
       }
       return;
     }
@@ -14938,23 +14986,153 @@ async function exportAllData(format = "json", period = null) {
   link.download = filename;
   link.click();
   setTimeout(() => URL.revokeObjectURL(url), 1000);
-  showToast(wantsHtml ? "富文本报告已导出" : "全部数据已导出");
+  showToast(wantsHtml ? "富文本报告已导出" : formatBackupExportToast(backupExtras));
 }
 
-async function applyImportedPlannerData(data, recordCount) {
+function formatBackupExportToast(backupExtras = {}) {
+  const summary = typeof BackupPolicy?.summarizeBackupExtras === "function"
+    ? BackupPolicy.summarizeBackupExtras(backupExtras)
+    : {
+      categoryCount: backupExtras?.categories?.length || 0,
+      preferenceKeys: backupExtras?.preferences ? Object.keys(backupExtras.preferences).length : 0,
+      hasAiKey: Boolean(backupExtras?.settings?.aiApiKey)
+    };
+  const parts = ["记录", "基本设置"];
+  if (summary.categoryCount) parts.push(`${summary.categoryCount} 个分类`);
+  if (summary.preferenceKeys) parts.push("界面偏好");
+  if (summary.hasAiKey) parts.push("AI Key");
+  return `完整备份已导出（${parts.join(" / ")}）`;
+}
+
+function applyImportedPreferences(preferences = null) {
+  if (!preferences || typeof preferences !== "object") {
+    return { restoredPreferences: false, restoredWindow: false };
+  }
+  let restoredPreferences = false;
+  let restoredWindow = false;
+
+  if (preferences.taskFilter && typeof TodoListPolicy?.saveFilter === "function") {
+    TodoListPolicy.saveFilter(preferences.taskFilter);
+    state.filter = preferences.taskFilter;
+    restoredPreferences = true;
+  }
+  if (preferences.scheduleRevealed != null) {
+    state.scheduleRevealed = !!preferences.scheduleRevealed;
+    saveScheduleRevealedPreference?.(state.scheduleRevealed);
+    if (state.scheduleRevealed) {
+      expandWindowForView?.(state.taskView || "day");
+    } else {
+      shrinkWindowToFocusShell?.();
+    }
+    syncFocusViewButtonChrome?.();
+    syncShellLayoutClasses?.();
+    syncFocusSurfaceVisibility?.(!state.scheduleRevealed, document.body.classList.contains("shell-compact-topbar"));
+    restoredPreferences = true;
+  }
+  if (preferences.ganttView && typeof GanttViewPolicy?.saveConfig === "function") {
+    GanttViewPolicy.saveConfig(preferences.ganttView);
+    restoredPreferences = true;
+  }
+  if (preferences.ganttArrange && typeof GanttArrangePolicy?.saveConfig === "function") {
+    state.ganttArrangeConfig = GanttArrangePolicy.saveConfig(preferences.ganttArrange);
+    restoredPreferences = true;
+  }
+  if (preferences.ganttLabelWidth != null && typeof saveGanttLabelWidth === "function") {
+    saveGanttLabelWidth(preferences.ganttLabelWidth);
+    restoredPreferences = true;
+  }
+  if (preferences.taskPanelWidth != null && typeof applyTaskPanelWidth === "function") {
+    applyTaskPanelWidth(preferences.taskPanelWidth);
+    restoredPreferences = true;
+  }
+  // Skip size restore while in todo-only focus shell — shrink already set the strip width.
+  if (
+    preferences.window
+    && preferences.scheduleRevealed !== false
+    && window.desktopAPI?.setWindowBounds
+  ) {
+    const width = Number(preferences.window.width);
+    const height = Number(preferences.window.height);
+    if (Number.isFinite(width) && Number.isFinite(height)) {
+      window.desktopAPI.setWindowBounds({ width, height });
+      restoredWindow = true;
+      restoredPreferences = true;
+    }
+  }
+  return { restoredPreferences, restoredWindow };
+}
+
+async function applyImportedBackupExtras({ settings = null, categories = null, preferences = null } = {}) {
+  let restoredCategories = 0;
+  let restoredSettings = false;
+  let restoredAiKey = false;
+  if (Array.isArray(categories) && categories.length && typeof TaskCategoryPolicy?.saveCatalog === "function") {
+    TaskCategoryPolicy.saveCatalog(categories);
+    restoredCategories = TaskCategoryPolicy.listCategories?.()?.length || categories.length;
+    refreshCategorySelects();
+    renderSettingsCategoryList();
+  }
+  if (settings && typeof settings === "object") {
+    restoredSettings = true;
+    restoredAiKey = Boolean(String(settings.aiApiKey || "").trim());
+    if (window.desktopAPI?.saveSettings) {
+      try {
+        const saved = await window.desktopAPI.saveSettings(settings);
+        applyReminderSettingsFromRaw(saved || settings);
+        applyProfileName(saved?.profileName ?? settings.profileName ?? "", { migrateOwners: true });
+        applyWorkHours({
+          morningStart: saved?.morningStart ?? settings.morningStart,
+          morningEnd: saved?.morningEnd ?? settings.morningEnd,
+          afternoonStart: saved?.afternoonStart ?? settings.afternoonStart,
+          afternoonEnd: saved?.afternoonEnd ?? settings.afternoonEnd
+        });
+        document.body.classList.toggle("glass-mode", !!(saved?.glass ?? settings.glass));
+        updateGlassToggleChrome?.(saved?.glass ?? settings.glass);
+        document.body.classList.toggle("pinned", !!(saved?.pinned ?? settings.pinned) && !(saved?.locked ?? settings.locked));
+        document.body.classList.toggle("desktop-locked", !!(saved?.locked ?? settings.locked));
+      } catch {
+        applyReminderSettingsFromRaw(settings);
+        applyProfileName(settings.profileName || "", { migrateOwners: true });
+        applyWorkHours(settings);
+      }
+    } else {
+      applyReminderSettingsFromRaw(settings);
+      applyProfileName(settings.profileName || "", { migrateOwners: true });
+      applyWorkHours(settings);
+    }
+  }
+  const prefRestored = applyImportedPreferences(preferences);
+  return {
+    restoredCategories,
+    restoredSettings,
+    restoredAiKey,
+    restoredPreferences: prefRestored.restoredPreferences,
+    restoredWindow: prefRestored.restoredWindow
+  };
+}
+
+async function applyImportedPlannerData(data, recordCount, extras = {}) {
   state.data = data || {};
   invalidateTaskLookupCaches();
   migrateData();
   ensureEntryTaskLinks();
   ensureRecurringTasksForVisibleRange();
+  const restored = await applyImportedBackupExtras(extras);
   saveData();
   render();
-  showToast(`已导入恢复（${recordCount || countPlannerRecords(state.data)} 条记录）`);
+  applyUiScale?.();
+  const records = recordCount || countPlannerRecords(state.data);
+  const parts = [`${records} 条记录`];
+  if (restored.restoredCategories) parts.push(`${restored.restoredCategories} 个分类`);
+  if (restored.restoredSettings) parts.push("基本设置");
+  if (restored.restoredPreferences) parts.push("界面偏好");
+  if (restored.restoredAiKey) parts.push("AI Key");
+  showToast(`已完整导入（${parts.join(" / ")}）`);
 }
 
 async function importAllData() {
   const localCount = countPlannerRecords(state.data);
-  if (!confirm(`导入会用备份文件覆盖当前本机数据。\n当前约 ${localCount} 条记录。\n桌面版导入前会自动做本地备份。\n确定继续？`)) return;
+  if (!confirm(`导入会用备份文件覆盖当前本机数据，并尽量恢复分类、基本设置、界面偏好与 AI 配置。\n当前约 ${localCount} 条记录。\n桌面版导入前会自动做本地备份。\n确定继续？`)) return;
 
   if (window.desktopAPI?.importData) {
     try {
@@ -14967,7 +15145,11 @@ async function importAllData() {
         showToast(result?.error || "导入失败");
         return;
       }
-      await applyImportedPlannerData(result.data, result.recordCount);
+      await applyImportedPlannerData(result.data, result.recordCount, {
+        settings: result.settings || null,
+        categories: result.categories || null,
+        preferences: result.preferences || null
+      });
     } catch (error) {
       showToast(error.message || "导入失败");
     }
@@ -14987,7 +15169,11 @@ async function importAllData() {
         showToast(parsed.error || "备份文件无效");
         return;
       }
-      await applyImportedPlannerData(parsed.data, parsed.recordCount);
+      await applyImportedPlannerData(parsed.data, parsed.recordCount, {
+        settings: parsed.settings || null,
+        categories: parsed.categories || null,
+        preferences: parsed.preferences || null
+      });
     } catch (error) {
       showToast(error.message || "导入失败");
     }
