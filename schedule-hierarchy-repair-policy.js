@@ -156,8 +156,8 @@
 
   /**
    * Promote mismatched task_work titles into leaf children and retarget entries.
-   * Calendar meetings hung on a non-leaf parent are retargeted onto a same-titled
-   * leaf (hours must land on leaves); entryType stays calendar. Idempotent.
+   * calendar entries are left untouched (meetings may hang on a parent as nested
+   * meeting rows). Idempotent by parentId + title.
    * Meeting-event same-title blocks are demoted to calendar instead of becoming todos.
    */
   function repairPlannerData(data = {}, {
@@ -328,49 +328,6 @@
         entry.taskId = leaf.id;
         entry.entryType = "task_work";
         retargetedEntries += 1;
-      }
-    });
-
-    // Calendar meetings hung directly on a parent: create/reuse a leaf by meeting
-    // title and retarget so invested hours roll into the task tree (not lost).
-    index = refresh();
-    collectEntries(next).forEach(({ entry, dateKey }) => {
-      if (entry?.entryType !== "calendar" || !entry.taskId) return;
-      const parentRow = index.byId.get(entry.taskId);
-      if (!parentRow) return;
-      const kids = index.childrenMap.get(entry.taskId) || [];
-      if (!kids.length) return;
-      const leafTitle = normalizeTitle(entry.title);
-      if (!leafTitle || leafTitle === normalizeTitle(parentRow.task.title)) return;
-      let leaf = findChildByTitle(kids, leafTitle);
-      if (!leaf) {
-        leaf = createLeafTask({
-          createId,
-          title: leafTitle,
-          parentId: entry.taskId,
-          dateKey,
-          entryStart: entry.start,
-          owner: parentRow.task.owner || "我",
-          now
-        });
-        leaf.description = `会议「${leafTitle}」挂到父级「${normalizeTitle(parentRow.task.title)}」时自动创建，工时计入该叶子。`;
-        ensureDay(next, dateKey).tasks.push(leaf);
-        createdChildren += 1;
-        createdTitles.push(`${normalizeTitle(parentRow.task.title)} › ${leaf.title}`);
-        index = refresh();
-      }
-      if (entry.taskId !== leaf.id) {
-        entry.taskId = leaf.id;
-        retargetedEntries += 1;
-        if (retargetSamples.length < 30) {
-          retargetSamples.push({
-            dateKey,
-            title: leafTitle,
-            fromParent: normalizeTitle(parentRow.task.title),
-            toLeaf: leaf.title,
-            kind: "calendar"
-          });
-        }
       }
     });
 

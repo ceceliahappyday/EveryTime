@@ -353,17 +353,20 @@
   }
 
   /**
-   * Linked meetings normally suppress their own gantt rows (bars paint on the task).
-   * When search hits the meeting title, keep the row so users can still find it.
+   * Leaf-linked meetings fold into the leaf invest track.
+   * Parent-linked meetings keep their own nested rows (beside child tasks).
+   * Search by meeting title can still reveal a leaf-linked row.
    */
   function shouldSuppressLinkedMeetingRow({
     meeting,
     linkedTaskExists = false,
+    linkedTaskIsParent = false,
     searchActive = false,
     textQuery = "",
     normalizeSearchText
   } = {}) {
     if (!linkedTaskExists) return false;
+    if (linkedTaskIsParent) return false;
     if (searchActive && meetingTitleMatchesSearch(meeting, textQuery, normalizeSearchText)) {
       return false;
     }

@@ -205,34 +205,49 @@ assert.equal(
   policy.shouldSuppressLinkedMeetingRow({
     meeting: { title: "周例会对齐", linkedTaskId: "parent-1" },
     linkedTaskExists: true,
+    linkedTaskIsParent: true,
+    searchActive: false,
+    textQuery: "",
+    normalizeSearchText: normalize
+  }),
+  false,
+  "parent-linked meetings nest under the parent beside child tasks"
+);
+assert.equal(
+  policy.shouldSuppressLinkedMeetingRow({
+    meeting: { title: "周例会对齐", linkedTaskId: "leaf-1" },
+    linkedTaskExists: true,
+    linkedTaskIsParent: false,
     searchActive: false,
     textQuery: "",
     normalizeSearchText: normalize
   }),
   true,
-  "linked meetings stay folded into the parent row when not searching"
+  "leaf-linked meetings stay folded into the leaf invest track"
 );
 assert.equal(
   policy.shouldSuppressLinkedMeetingRow({
-    meeting: { title: "周例会对齐", linkedTaskId: "parent-1" },
+    meeting: { title: "周例会对齐", linkedTaskId: "leaf-1" },
     linkedTaskExists: true,
+    linkedTaskIsParent: false,
     searchActive: true,
     textQuery: "例会",
     normalizeSearchText: normalize
   }),
   false,
-  "searching the meeting title must reveal the nested meeting row"
+  "searching the meeting title must reveal a leaf-linked meeting row"
 );
 assert.equal(
   policy.shouldSuppressLinkedMeetingRow({
-    meeting: { title: "周例会对齐", linkedTaskId: "parent-1" },
+    meeting: { title: "周例会对齐", linkedTaskId: "leaf-1" },
     linkedTaskExists: true,
+    linkedTaskIsParent: false,
     searchActive: true,
     textQuery: "别的会议",
     normalizeSearchText: normalize
   }),
   true,
-  "unrelated search must keep linked meetings suppressed"
+  "unrelated search must keep leaf-linked meetings suppressed"
 );
 const linkedIds = policy.collectLinkedTaskIdsForMeetingSearch({
   meetings: [
