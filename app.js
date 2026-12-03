@@ -7487,7 +7487,7 @@ function mountProjectGanttToolbar(statusProjects = [], ganttView = getGanttViewC
         <button type="button" class="gantt-period-button" data-period="future" title="${escapeHtml(ganttAxisNavTitle(state.projectScale, "future"))}">›</button>
       </div>
       <label class="gantt-toolbar-search">
-        <input type="search" data-gantt-search autocomplete="off" placeholder="搜索任务…/@人员" aria-label="在甘特图中搜索任务，或 @人员" title="与左侧搜索相同；匹配任务会高亮显示，上级任务保留为上下文" value="${escapeHtml(state.taskListSearch || "")}"/>
+        <input type="search" data-gantt-search autocomplete="off" placeholder="搜索任务/会议…/@人员" aria-label="在甘特图中搜索任务或会议，或 @人员" title="与左侧搜索相同；匹配任务/会议会高亮显示，上级任务保留为上下文；已挂到任务下的会议也可按会议名搜到" value="${escapeHtml(state.taskListSearch || "")}"/>
       </label>
     </div>
     <div class="gantt-legend">
@@ -7560,6 +7560,19 @@ function buildGanttSearchMatcher(tasks = getAllTasks().map(({ task }) => task)) 
     );
   }
   const matchIds = new Set(candidates.map(task => task.id).filter(Boolean));
+  // Linked meetings are usually folded into the parent task row; still surface that
+  // parent when the search text matches the meeting title.
+  if (ownerSearch.textQuery && typeof GanttViewPolicy?.collectLinkedTaskIdsForMeetingSearch === "function") {
+    const linkedHits = GanttViewPolicy.collectLinkedTaskIdsForMeetingSearch({
+      meetings: getCalendarMeetingSummaries(),
+      textQuery: ownerSearch.textQuery,
+      normalizeSearchText: value => TaskOptionPolicy.normalizeSearchText(value),
+      resolveLinkedTaskId: meeting => String(
+        meeting?.linkedTaskId || resolveMeetingLinkedTaskId(meeting?.entries) || ""
+      ).trim()
+    });
+    linkedHits.forEach(id => matchIds.add(id));
+  }
   return {
     hasSearch: true,
     ownerSearch,
@@ -7568,16 +7581,30 @@ function buildGanttSearchMatcher(tasks = getAllTasks().map(({ task }) => task)) 
   };
 }
 
-function meetingMatchesGanttSearch(meeting, searchMatcher) {
-  if (!searchMatcher?.hasSearch) return true;
-  const linkedId = String(meeting?.linkedTaskId || "").trim();
-  if (linkedId && searchMatcher.matchIds.has(linkedId)) return true;
+function meetingTitleMatchesGanttSearch(meeting, searchMatcher) {
+  if (!searchMatcher?.hasSearch) return false;
   const textQuery = searchMatcher.ownerSearch?.textQuery || "";
   if (!textQuery) return false;
+  if (typeof GanttViewPolicy?.meetingTitleMatchesSearch === "function") {
+    return GanttViewPolicy.meetingTitleMatchesSearch(
+      meeting,
+      textQuery,
+      value => TaskOptionPolicy.normalizeSearchText(value)
+    );
+  }
   const keywords = TaskOptionPolicy.normalizeSearchText(textQuery).split(" ").filter(Boolean);
   if (!keywords.length) return false;
   const searchable = TaskOptionPolicy.normalizeSearchText(meeting?.title || "");
   return keywords.every(keyword => searchable.includes(keyword));
+}
+
+function meetingMatchesGanttSearch(meeting, searchMatcher) {
+  if (!searchMatcher?.hasSearch) return true;
+  if (meetingTitleMatchesGanttSearch(meeting, searchMatcher)) return true;
+  const linkedId = String(
+    meeting?.linkedTaskId || resolveMeetingLinkedTaskId(meeting?.entries) || ""
+  ).trim();
+  return Boolean(linkedId && searchMatcher.matchIds.has(linkedId));
 }
 
 function syncTaskListSearchFromGantt(value = "") {
@@ -7772,13 +7799,28 @@ function resolveMeetingCategory(meeting = {}) {
   return [...counts.entries()].sort((a, b) => b[1] - a[1] || String(a[0]).localeCompare(String(b[0])))[0][0];
 }
 
-/** Linked meetings already paint on their task row (meetingSegments); skip a second gantt row. */
-function meetingGanttRowSuppressed(meeting) {
+/**
+ * Linked meetings already paint on their task row (meetingSegments); skip a second gantt row.
+ * When the toolbar/list search hits the meeting title, keep the nested row so it stays findable.
+ */
+function meetingGanttRowSuppressed(meeting, searchMatcher = null) {
   const linkedId = String(
     meeting?.linkedTaskId || resolveMeetingLinkedTaskId(meeting?.entries) || ""
   ).trim();
   if (!linkedId) return false;
-  return Boolean(findTask(linkedId)?.task);
+  const linkedTaskExists = Boolean(findTask(linkedId)?.task);
+  if (typeof GanttViewPolicy?.shouldSuppressLinkedMeetingRow === "function") {
+    return GanttViewPolicy.shouldSuppressLinkedMeetingRow({
+      meeting,
+      linkedTaskExists,
+      searchActive: Boolean(searchMatcher?.hasSearch),
+      textQuery: searchMatcher?.ownerSearch?.textQuery || "",
+      normalizeSearchText: value => TaskOptionPolicy.normalizeSearchText(value)
+    });
+  }
+  if (!linkedTaskExists) return false;
+  if (searchMatcher?.hasSearch && meetingTitleMatchesGanttSearch(meeting, searchMatcher)) return false;
+  return true;
 }
 
 function meetingGanttRowId(meeting, parentTaskId = "") {
@@ -8989,7 +9031,7 @@ function renderProjectSchedule() {
   const sourceMeetings = getCalendarMeetingSummaries();
   let meetings = ganttView.showMeetings === false
     ? []
-    : sourceMeetings.filter(meeting => !meetingGanttRowSuppressed(meeting));
+    : sourceMeetings.filter(meeting => !meetingGanttRowSuppressed(meeting, searchMatcher));
   if (ganttView.investedOnly && meetings.length) {
     meetings = meetings.filter(meeting => meetingHasInvestedInGanttWindow(meeting, windowInfo));
   }
