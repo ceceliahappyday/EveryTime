@@ -9088,8 +9088,18 @@ function renderProjectSchedule() {
   }
   const buckets = projectTimelineBuckets(projects, state.projectScale, meetings);
   const taskHours = projects.reduce((sum, project) => sum + project.totalHours, 0);
+  // Unlinked meeting rows + any still-parent-linked meetings whose hours are not
+  // in leaf summaryTasks (legacy hang-on-parent before leaf retarget).
   const meetingHours = meetings.reduce((sum, meeting) => sum + meeting.totalHours, 0);
-  el.loggedHours.textContent = `${trimNumber(taskHours + meetingHours)}h`;
+  const orphanParentLinkedMeetingHours = sourceMeetings.reduce((sum, meeting) => {
+    if (!meetingGanttRowSuppressed(meeting)) return sum;
+    const linkedId = String(
+      meeting.linkedTaskId || resolveMeetingLinkedTaskId(meeting.entries) || ""
+    ).trim();
+    if (!linkedId || !hasChildTasks(linkedId)) return sum;
+    return sum + (Number(meeting.totalHours) || 0);
+  }, 0);
+  el.loggedHours.textContent = `${trimNumber(taskHours + meetingHours + orphanParentLinkedMeetingHours)}h`;
   el.freeHours.textContent = meetings.length
     ? `${projects.length} 项 · ${meetings.length} 会议`
     : `${projects.length} 项`;
@@ -9431,7 +9441,9 @@ function getChildInvestedHours(taskId) {
 
 function resolveGanttRowProgress(task, { isParent = false, progress = null } = {}) {
   if (isParent) {
-    const childInvested = getChildInvestedHours(task.id);
+    // Include the parent's own linked invest (e.g. meetings hung before leaf retarget)
+    // plus descendant leaf hours — same rollup as getTaskProgressBreakdown.
+    const childInvested = getTaskDuration(task.id) + getChildInvestedHours(task.id);
     const planHours = getTaskProgressPlanHours(task);
     const nextProgress = progress == null
       ? ProjectSummaryPolicy.parentPlanProgressPercent({
@@ -9446,7 +9458,7 @@ function resolveGanttRowProgress(task, { isParent = false, progress = null } = {
       childInvested,
       planHours,
       investedHours: childInvested,
-      scheduledHours: getChildScheduledHours(task.id)
+      scheduledHours: getTaskScheduledHours(task.id) + getChildScheduledHours(task.id)
     };
   }
   const investedHours = getTaskDuration(task.id);
@@ -10656,40 +10668,67 @@ function findMeetingSummaryForEntry(entryId = "") {
 
 function linkMeetingToTaskByEntryId(entryId, taskId) {
   const meeting = findMeetingSummaryForEntry(entryId);
-  const parentId = String(taskId || "").trim();
-  if (!meeting || !parentId) return false;
-  if (parentId.startsWith("meeting:")) {
+  const hangTargetId = String(taskId || "").trim();
+  if (!meeting || !hangTargetId) return false;
+  if (hangTargetId.startsWith("meeting:")) {
     showToast("请拖到真实待办任务行上", 2600);
     return false;
   }
-  const parent = findTask(parentId)?.task;
-  if (!parent) {
+  const hangTarget = findTask(hangTargetId)?.task;
+  if (!hangTarget) {
     showToast("未找到目标任务", 2600);
     return false;
   }
+  // 工时只落叶子：挂到父级时按会议名自动建/复用子任务，再把会议计入该叶子投入。
+  const dateKey = (meeting.entries || []).map(item => item.dateKey).filter(Boolean).sort()[0]
+    || state.selectedDate;
+  const leafId = ensureScheduleLinkedLeafTask(
+    hangTargetId,
+    {
+      title: meeting.title,
+      note: "",
+      category: hangTarget.category,
+      color: hangTarget.color
+    },
+    dateKey,
+    { silent: true }
+  );
+  if (!leafId) return false;
+  const leaf = findTask(leafId)?.task || hangTarget;
   const category = typeof TaskCategoryPolicy?.resolveTaskCategory === "function"
-    ? TaskCategoryPolicy.resolveTaskCategory(parent)
-    : (parent.category || "work");
+    ? TaskCategoryPolicy.resolveTaskCategory(leaf)
+    : (leaf.category || hangTarget.category || "work");
   const color = typeof TaskCategoryPolicy?.resolveTaskColor === "function"
-    ? TaskCategoryPolicy.resolveTaskColor(parent)
-    : (parent.color || "amber");
+    ? TaskCategoryPolicy.resolveTaskColor(leaf)
+    : (leaf.color || hangTarget.color || "amber");
   let linked = 0;
   (meeting.entries || []).forEach(({ entry }) => {
     if (!entry?.id) return;
-    entry.taskId = parentId;
+    entry.taskId = leafId;
     entry.category = category;
     entry.color = color;
     linked += 1;
   });
   if (!linked) return false;
-  state.projectCollapsedSections.delete(parentId);
-  state.projectCollapsedTasks.delete(parentId);
+  state.projectCollapsedSections.delete(hangTargetId);
+  state.projectCollapsedTasks.delete(hangTargetId);
+  state.projectCollapsedSections.delete(leafId);
+  state.projectCollapsedTasks.delete(leafId);
   ensureGanttTaskTreeForReparent();
   ensureGanttTreeDepthForChild(1);
+  invalidateTaskScheduleEntriesIndex();
+  invalidateCalendarEntryCaches();
   saveData();
   render();
-  selectGanttTaskRow(parentId);
-  showToast(`已将会议「${meeting.title}」挂到「${parent.title}」下（会议计入该任务投入）`, 4600);
+  selectGanttTaskRow(leafId);
+  if (leafId === hangTargetId) {
+    showToast(`已将会议「${meeting.title}」挂到「${hangTarget.title}」（会议计入该任务投入）`, 4600);
+  } else {
+    showToast(
+      `已将会议「${meeting.title}」挂到「${hangTarget.title}」下的「${leaf.title}」（会议计入该子任务投入）`,
+      5200
+    );
+  }
   return true;
 }
 
@@ -12727,7 +12766,8 @@ function finalizeEntrySave({ payload, existingEntry, previousTaskId, taskId, dat
 }
 
 /** 工时只落叶子：选父级时按日程标题在其下复用或新建子任务。 */
-function ensureScheduleLinkedLeafTask(taskId, entryPayload, dateKey = state.selectedDate) {
+function ensureScheduleLinkedLeafTask(taskId, entryPayload, dateKey = state.selectedDate, options = {}) {
+  const silent = Boolean(options?.silent);
   let task = findTask(taskId)?.task;
   if (!task) {
     invalidateTaskLookupCaches();
@@ -12741,16 +12781,16 @@ function ensureScheduleLinkedLeafTask(taskId, entryPayload, dateKey = state.sele
     parentTitle: task.title || ""
   });
   if (!leafTitle) {
-    showToast(`「${task.title}」是父级，请填写子任务名称`);
+    if (!silent) showToast(`「${task.title}」是父级，请填写子任务名称`);
     return "";
   }
   if (TodoListPolicy.normalizeTitle(leafTitle) === TodoListPolicy.normalizeTitle(task.title)) {
-    showToast("子任务名称不能与父级相同");
+    if (!silent) showToast("子任务名称不能与父级相同");
     return "";
   }
   const existingLeaf = findLeafUnderParentByTitle(task.id, leafTitle);
   if (existingLeaf) {
-    showToast(`工时已记在「${existingLeaf.title}」`);
+    if (!silent) showToast(`工时已记在「${existingLeaf.title}」`);
     return existingLeaf.id;
   }
   const leaf = createTaskFromEntryPayload(
@@ -12766,7 +12806,7 @@ function ensureScheduleLinkedLeafTask(taskId, entryPayload, dateKey = state.sele
   );
   leaf.parentId = task.id;
   if (task.owner) leaf.owner = task.owner;
-  showToast(`已在「${task.title}」下新建「${leaf.title}」并记入投入`);
+  if (!silent) showToast(`已在「${task.title}」下新建「${leaf.title}」并记入投入`);
   return leaf.id;
 }
 

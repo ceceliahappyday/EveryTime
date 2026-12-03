@@ -147,4 +147,41 @@ assert.equal(
 );
 assert.equal(mergeSurvivor["2026-11-09"].entries[1].taskId, "leaf-feedback");
 
+// Calendar meeting hung on a parent must retarget onto a leaf named after the meeting.
+const meetingHang = {
+  "2026-12-03": {
+    tasks: [
+      { id: "plan-root", title: "项目计划", parentId: "", status: "planned" },
+      { id: "plan-child", title: "子事项", parentId: "plan-root", status: "planned" }
+    ],
+    entries: [
+      {
+        id: "m1",
+        title: "周例会",
+        entryType: "calendar",
+        taskId: "plan-root",
+        start: 10,
+        end: 11
+      }
+    ],
+    note: ""
+  }
+};
+let nextId = 0;
+const meetingRepair = repairPlannerData(meetingHang, {
+  createId: () => `meet-leaf-${++nextId}`,
+  now: new Date("2026-12-03T12:00:00")
+});
+assert.equal(meetingRepair.changed, true, "parent-linked calendar meeting must retarget");
+const meetLeaf = meetingHang["2026-12-03"].tasks.find(task => task.title === "周例会");
+assert.ok(meetLeaf, "leaf named after the meeting should be created");
+assert.equal(meetLeaf.parentId, "plan-root");
+assert.equal(meetingHang["2026-12-03"].entries[0].taskId, meetLeaf.id);
+assert.equal(meetingHang["2026-12-03"].entries[0].entryType, "calendar", "meeting stays calendar");
+const meetingRepairAgain = repairPlannerData(meetingHang, {
+  createId: () => `meet-leaf-${++nextId}`,
+  now: new Date("2026-12-03T12:00:00")
+});
+assert.equal(meetingRepairAgain.changed, false, "calendar meeting retarget must be idempotent");
+
 console.log("schedule hierarchy repair policy tests passed");
