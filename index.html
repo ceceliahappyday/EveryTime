@@ -367,24 +367,27 @@
           <input id="entryOwner" maxlength="80" placeholder="例如：王芳、李明（多人用逗号分隔）" />
         </label>
 
-        <label id="entryNoteField">
-          <span id="entryNoteLabel">本时段投入内容</span>
-          <textarea id="entryNote" rows="4" maxlength="360" placeholder="写这次做了什么；显示在日程块，并记入任务进度"></textarea>
-        </label>
-
         <div id="entryMeetingMinutesField" class="rich-note-field hidden">
-          <span class="rich-note-field-label">会议结论与纪要</span>
+          <span class="rich-note-field-label" id="entryMeetingMinutesLabel">会议内容与纪要</span>
           <div
             id="entryMeetingMinutes"
             class="rich-note-editor"
             contenteditable="true"
             role="textbox"
             aria-multiline="true"
-            aria-label="会议结论与纪要"
+            aria-label="会议内容与纪要"
             data-rich-toolbar="1"
-            data-placeholder="记录会议形成的结论、待办分工与关键要点；支持加粗、列表与粘贴截图"
+            data-auto-ocr="1"
+            data-ocr-as-minutes="1"
+            data-placeholder="写会议内容、进度与结论；可直接粘贴/拖入截图。粘贴后可自动识别文字写入纪要"
           ></div>
+          <p class="form-hint" id="entryMeetingMinutesHint">支持富文本与贴图；识别出的文字会保存在会议纪要中，随日程一起存储与导出。</p>
         </div>
+
+        <label id="entryNoteField">
+          <span id="entryNoteLabel">本时段投入内容</span>
+          <textarea id="entryNote" rows="4" maxlength="360" placeholder="写这次做了什么；显示在日程块，并记入任务进度"></textarea>
+        </label>
 
         <label id="entryCategoryField">
           <span>分类</span>

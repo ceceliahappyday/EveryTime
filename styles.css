@@ -6093,7 +6093,10 @@ body.in-desktop.glass-mode .task-close-history pre {
   color: var(--accent);
 }
 #entryMeetingMinutes {
-  min-height: 108px;
+  min-height: 148px;
+}
+#entryMeetingMinutesField .form-hint {
+  margin-top: 6px;
 }
 #progressQuickNote {
   min-height: 92px;

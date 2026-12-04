@@ -73,12 +73,28 @@ assert.equal(RichExportPolicy.ensureHtmlPath("D:/out/report"), "D:/out/report.ht
 
 // 3. UI & IPC wiring checks
 assert.match(html, /id="entryMeetingMinutes"/, "meeting dialog must expose rich meeting minutes editor");
+assert.match(html, /data-auto-ocr="1"/, "meeting minutes editor must auto-OCR pasted screenshots");
+assert.match(html, /data-ocr-as-minutes="1"/, "meeting OCR text must be stored as minutes");
+assert.match(html, /会议内容与纪要/, "meeting primary field must be rich content + minutes");
 assert.match(html, /id="taskDeliveryNote"[^>]*contenteditable="true"/s, "task deliveryNote must be rich contenteditable");
 assert.match(html, /id="progressQuickNote"[^>]*contenteditable="true"/s, "progressQuickNote must be rich contenteditable");
 assert.match(html, /<option value="html">/, "export dialog must offer rich HTML export");
 assert.match(html, /id="exportRangePreset"/, "export dialog must offer export period preset");
 assert.match(html, /id="exportPeriodStart"/, "export dialog must expose export start date");
 assert.match(html, /id="exportPeriodEnd"/, "export dialog must expose export end date");
+assert.match(app, /ingestImagesIntoRichNote/, "rich editors must share paste/drop image ingest + OCR");
+assert.match(
+  app,
+  /getElementById\("entryNoteField"\)\?\.classList\.toggle\("hidden", isMeeting\)/,
+  "meeting dialog hides plain note in favor of rich minutes"
+);
+assert.match(app, /识别并写入纪要/, "meeting OCR button must say it writes minutes");
+assert.match(
+  app,
+  /derive from rich minutes when empty/,
+  "saving a meeting derives schedule-block note from rich minutes when empty"
+);
+assert.match(app, /【会议纪要】/, "OCR for meetings must label extracted text as 会议纪要");
 
 // 3b. Period filtering checks
 const weekPreset = RichExportPolicy.resolveExportPeriodPreset("week", "2026-12-01");
