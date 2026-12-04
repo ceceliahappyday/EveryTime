@@ -12541,7 +12541,7 @@ function saveEntry() {
   }
   const title = el.entryTitle.value.trim();
   const rawNote = el.entryNote.value.trim();
-  const note = typeof TaskWorkPolicy?.normalizeEntryNote === "function"
+  let note = typeof TaskWorkPolicy?.normalizeEntryNote === "function"
     ? TaskWorkPolicy.normalizeEntryNote({ note: rawNote, title })
     : (rawNote && rawNote !== title ? rawNote : "");
   let meetingMinutes = "";
@@ -12549,7 +12549,14 @@ function saveEntry() {
     try {
       meetingMinutes = getRichNoteEditorValue(el.entryMeetingMinutes);
     } catch (error) {
-      return showToast(error?.message || "会议结论与纪要过大，请减少图片后再保存");
+      return showToast(error?.message || "会议内容与纪要过大，请减少图片后再保存");
+    }
+    // Schedule block still needs a short plain note; derive from rich minutes when empty.
+    if (!note && meetingMinutes) {
+      const plain = plainTextFromDeliveryNote(meetingMinutes)
+        .replace(/\[含\s*\d+\s*张图片\]/g, "")
+        .trim();
+      note = plain.slice(0, 360);
     }
   }
   const payload = {
@@ -13269,6 +13276,16 @@ function updateEntryFieldLocks() {
   document.getElementById("entryTitleField")?.classList.toggle("hidden", !showTitleField);
   document.getElementById("entryOwnerField")?.classList.toggle("hidden", !isMeeting);
   el.entryMeetingMinutesField?.classList.toggle("hidden", !isMeeting);
+  // Meetings use the rich minutes editor as the main content/progress field.
+  document.getElementById("entryNoteField")?.classList.toggle("hidden", isMeeting);
+  const minutesLabel = document.getElementById("entryMeetingMinutesLabel");
+  if (minutesLabel) minutesLabel.textContent = "会议内容与纪要";
+  if (el.entryMeetingMinutes) {
+    el.entryMeetingMinutes.setAttribute(
+      "aria-label",
+      "会议内容与纪要，支持粘贴截图并识别文字"
+    );
+  }
   const titleLabel = document.getElementById("entryTitleLabel");
   if (titleLabel) {
     const linkSelected = String(el.entryTaskLink?.value || "").trim();
@@ -13299,14 +13316,12 @@ function updateEntryFieldLocks() {
   }
   const noteLabel = document.getElementById("entryNoteLabel");
   if (noteLabel) {
-    noteLabel.textContent = isMeeting ? "会议说明（可选）" : "本时段投入内容";
+    noteLabel.textContent = "本时段投入内容";
   }
   if (el.entryNote) {
-    el.entryNote.placeholder = isMeeting
-      ? "可选；会显示在日程块主行"
-      : (locks.creatingNamedLeaf
-        ? "可选；写这次做了什么，显示在日程块并记入进度"
-        : "写这次做了什么；显示在日程块，并记入任务进度");
+    el.entryNote.placeholder = locks.creatingNamedLeaf
+      ? "可选；写这次做了什么，显示在日程块并记入进度"
+      : "写这次做了什么；显示在日程块，并记入任务进度";
   }
 
   el.entryTitle.readOnly = false;
@@ -15360,14 +15375,14 @@ function insertHtmlAtRichNoteCursor(editor, html) {
 }
 
 async function insertCompressedImageIntoRichNote(editor, fileOrBlob) {
-  if (!editor || !fileOrBlob) return;
+  if (!editor || !fileOrBlob) return "";
   const currentCount = typeof RichNotePolicy !== "undefined"
     ? RichNotePolicy.countImages(editor.innerHTML)
     : editor.querySelectorAll("img").length;
   const maxImages = RichNotePolicy?.MAX_IMAGES || 8;
   if (currentCount >= maxImages) {
-    showToast(`完成情况说明最多插入 ${maxImages} 张图片`);
-    return;
+    showToast(`最多插入 ${maxImages} 张图片`);
+    return "";
   }
   try {
     const dataUrl = await compressImageToDataUrl(fileOrBlob, { maxEdge: 1280, maxBytes: 700 * 1024 });
@@ -15375,8 +15390,10 @@ async function insertCompressedImageIntoRichNote(editor, fileOrBlob) {
       throw new Error("图片格式不受支持");
     }
     insertHtmlAtRichNoteCursor(editor, `<img src="${dataUrl}" alt="">`);
+    return dataUrl;
   } catch (error) {
     showToast(error?.message || "图片插入失败");
+    return "";
   }
 }
 
@@ -15416,21 +15433,25 @@ function appendRichProgressNote(existingNote, additionNote, now = new Date()) {
   return { changed: true, deliveryNote: prev ? `${prev}\n${prefix} ${rawAdd}` : `${prefix} ${rawAdd}` };
 }
 
-async function ocrImagesInRichNoteEditor(editor, triggerButton) {
-  if (!editor) return;
+async function ocrImagesInRichNoteEditor(editor, triggerButton, options = {}) {
+  if (!editor) return { ok: false, count: 0 };
   if (!window.desktopAPI?.aiOcrImage) {
-    showToast("图片转文字需要在桌面版中启用 AI 助手");
-    return;
+    if (!options.quietMissingAi) showToast("图片转文字需要在桌面版中配置 AI 助手");
+    return { ok: false, count: 0, reason: "no-ai" };
   }
   const html = editor.innerHTML || "";
-  const images = typeof RichNotePolicy?.extractInlineImages === "function"
-    ? RichNotePolicy.extractInlineImages(html)
-    : [];
+  const images = Array.isArray(options.images) && options.images.length
+    ? options.images.filter(Boolean)
+    : (typeof RichNotePolicy?.extractInlineImages === "function"
+      ? RichNotePolicy.extractInlineImages(html)
+      : []);
   if (!images.length) {
-    showToast("请先粘贴至少一张截图到编辑框中");
-    return;
+    if (!options.quietEmpty) showToast("请先粘贴至少一张截图到编辑框中");
+    return { ok: false, count: 0, reason: "no-images" };
   }
-  const originalLabel = triggerButton?.textContent || "识别图片文字";
+  const asMinutes = editor.dataset.ocrAsMinutes === "1" || editor.id === "entryMeetingMinutes";
+  const originalLabel = triggerButton?.textContent
+    || (asMinutes ? "识别并写入纪要" : "识别图片文字");
   if (triggerButton) {
     triggerButton.disabled = true;
     triggerButton.textContent = `识别中 (0/${images.length})…`;
@@ -15445,19 +15466,28 @@ async function ocrImagesInRichNoteEditor(editor, triggerButton) {
       });
       const text = String(result?.text || "").trim();
       if (text) {
-        extracted.push(images.length > 1 ? `【截图 ${i + 1} 文字】\n${text}` : `【截图文字】\n${text}`);
+        const label = asMinutes
+          ? (images.length > 1 ? `【会议纪要 · 截图 ${i + 1}】` : "【会议纪要】")
+          : (images.length > 1 ? `【截图 ${i + 1} 文字】` : "【截图文字】");
+        extracted.push(`${label}\n${text}`);
       }
     }
     if (!extracted.length) {
-      showToast("未从截图中识别到文字");
-      return;
+      if (!options.quietEmpty) showToast("未从截图中识别到文字");
+      return { ok: false, count: 0, reason: "empty-ocr" };
     }
     const blockHtml = `<div><br><blockquote>${escapeHtml(extracted.join("\n\n")).replace(/\r?\n/g, "<br>")}</blockquote></div>`;
     editor.innerHTML = RichNotePolicy.sanitizeNoteHtml(`${editor.innerHTML || ""}${blockHtml}`);
     syncRichNoteEmptyState(editor);
-    showToast(`已识别 ${extracted.length} 张截图文字并附在下方`);
+    showToast(
+      asMinutes
+        ? `已识别 ${extracted.length} 张截图并写入会议纪要`
+        : `已识别 ${extracted.length} 张截图文字并附在下方`
+    );
+    return { ok: true, count: extracted.length };
   } catch (error) {
     showToast(error?.message || "截图文字识别失败");
+    return { ok: false, count: 0, reason: "error" };
   } finally {
     if (triggerButton) {
       triggerButton.disabled = false;
@@ -15494,17 +15524,40 @@ function attachRichNoteToolbar(editor) {
     });
     toolbar.appendChild(btn);
   });
+  const asMinutes = editor.dataset.ocrAsMinutes === "1" || editor.id === "entryMeetingMinutes";
   const ocrBtn = document.createElement("button");
   ocrBtn.type = "button";
   ocrBtn.className = "rich-note-tool-btn is-ocr";
-  ocrBtn.textContent = "识别图片文字";
-  ocrBtn.title = "用已配置的 AI 视觉模型把框内截图转为文字附在下方（便于 Excel 导出与搜索）";
+  ocrBtn.textContent = asMinutes ? "识别并写入纪要" : "识别图片文字";
+  ocrBtn.title = asMinutes
+    ? "用已配置的 AI 视觉模型识别框内截图文字，并写入会议纪要一并保存"
+    : "用已配置的 AI 视觉模型把框内截图转为文字附在下方（便于 Excel 导出与搜索）";
   ocrBtn.addEventListener("click", event => {
     event.preventDefault();
     void ocrImagesInRichNoteEditor(editor, ocrBtn);
   });
   toolbar.appendChild(ocrBtn);
   editor.parentNode?.insertBefore(toolbar, editor);
+}
+
+async function ingestImagesIntoRichNote(editor, files = []) {
+  const inserted = [];
+  for (const file of files) {
+    const dataUrl = await insertCompressedImageIntoRichNote(editor, file);
+    if (dataUrl) inserted.push(dataUrl);
+  }
+  if (!inserted.length) return inserted;
+  if (editor.dataset.autoOcr === "1") {
+    const result = await ocrImagesInRichNoteEditor(editor, null, {
+      images: inserted,
+      quietEmpty: true,
+      quietMissingAi: true
+    });
+    if (result?.reason === "no-ai") {
+      showToast("截图已插入；配置 AI 后可点「识别并写入纪要」把文字存进会议纪要");
+    }
+  }
+  return inserted;
 }
 
 function bindRichNoteEditor(editor) {
@@ -15526,10 +15579,8 @@ function bindRichNoteEditor(editor) {
       event.preventDefault();
       const text = String(event.clipboardData?.getData("text/plain") || "");
       if (text) insertHtmlAtRichNoteCursor(editor, escapeHtml(text).replace(/\n/g, "<br>"));
-      for (const item of imageItems) {
-        const file = item.getAsFile();
-        if (file) await insertCompressedImageIntoRichNote(editor, file);
-      }
+      const files = imageItems.map(item => item.getAsFile()).filter(Boolean);
+      await ingestImagesIntoRichNote(editor, files);
       return;
     }
     const pastedHtml = String(event.clipboardData?.getData("text/html") || "");
@@ -15555,6 +15606,6 @@ function bindRichNoteEditor(editor) {
     const files = [...(event.dataTransfer?.files || [])].filter(file => file.type?.startsWith("image/"));
     if (!files.length) return;
     event.preventDefault();
-    for (const file of files) await insertCompressedImageIntoRichNote(editor, file);
+    await ingestImagesIntoRichNote(editor, files);
   });
 }
