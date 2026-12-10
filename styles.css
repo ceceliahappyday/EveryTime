@@ -9015,6 +9015,7 @@ body.in-desktop.shell-focus .list-kind-sep {
 }
 body.in-desktop.shell-focus .task-count-inline {
   display: inline;
+  flex: 0 0 auto;
   font-size: 14px;
   font-weight: 500;
   opacity: .72;
@@ -9032,9 +9033,6 @@ body.in-desktop.shell-focus .list-kind-menu {
   flex: 0 1 auto;
   min-width: 0;
   max-width: 100%;
-}
-body.in-desktop.shell-focus .task-count-inline {
-  flex: 0 0 auto;
 }
 body.in-desktop.shell-focus .panel-heading-actions,
 body.in-desktop.shell-focus .task-side-slot {
