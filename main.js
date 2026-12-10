@@ -6,6 +6,7 @@ const { autoUpdater } = require("electron-updater");
 const ExcelJS = require("exceljs");
 const StartupPolicy = require("./startup-policy.js");
 const ImportPolicy = require("./import-policy.js");
+const BackupPolicy = require("./backup-policy.js");
 const AiProviderPolicy = require("./ai-provider-policy.js");
 const AiTaskDraftPolicy = require("./ai-task-draft-policy.js");
 const WindowBoundsPolicy = require("./window-bounds-policy.js");
@@ -561,7 +562,28 @@ if (singleInstanceLock) app.whenReady().then(() => {
       });
       if (result.canceled || !result.filePath) return { ok: false, canceled: true };
       if (!wantsExcel && !wantsHtml) {
-        fs.writeFileSync(result.filePath, JSON.stringify(data, null, 2), "utf8");
+        // Enrich JSON backups with machine-bound pieces the renderer cannot read:
+        // decrypted AI key (re-encrypted on import) + current window size.
+        const settings = loadSettings();
+        const aiApiKey = decryptAiKey(settings);
+        const bounds = (!mainWindow || mainWindow.isMinimized())
+          ? loadWindowState()
+          : mainWindow.getBounds();
+        const overlay = BackupPolicy.buildBackupExtras({
+          settings: aiApiKey ? { aiApiKey } : null,
+          preferences: bounds
+            ? { window: { width: bounds.width, height: bounds.height } }
+            : null
+        });
+        const payload = {
+          ...data,
+          ...BackupPolicy.mergeBackupExtras(data, overlay),
+          version: Math.max(
+            Number(data?.version) || 1,
+            BackupPolicy.BACKUP_VERSION
+          )
+        };
+        fs.writeFileSync(result.filePath, JSON.stringify(payload, null, 2), "utf8");
         return { ok: true, filePath: result.filePath };
       }
       let payload = data;
@@ -633,12 +655,18 @@ if (singleInstanceLock) app.whenReady().then(() => {
     fs.mkdirSync(path.dirname(file), { recursive: true });
     fs.writeFileSync(file, content, "utf8");
     writePlannerBackup(content, true);
+    // Settings / categories / preferences ride along for the renderer to apply.
+    // Plaintext AI keys from the backup are re-encrypted via saveSettings on import.
     return {
       ok: true,
       data: parsed.data,
       recordCount: parsed.recordCount,
       source: parsed.source,
       exportedAt: parsed.exportedAt || "",
+      settings: parsed.settings || null,
+      categories: parsed.categories || null,
+      preferences: parsed.preferences || null,
+      version: parsed.version || 1,
       filePath: result.filePaths[0]
     };
   });

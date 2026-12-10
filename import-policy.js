@@ -91,6 +91,13 @@
       return { ok: false, error: "备份文件格式无效" };
     }
 
+    const BackupPolicy = root.BackupPolicy || (typeof require === "function" ? (() => {
+      try { return require("./backup-policy.js"); } catch { return null; }
+    })() : null);
+    const extras = BackupPolicy?.extractBackupExtras
+      ? BackupPolicy.extractBackupExtras(payload)
+      : { settings: null, categories: null, preferences: null };
+
     if (payload.format === "today-planner-backup" || payload.format === "everytime-cloud-backup") {
       if (!isDayKeyedPlannerData(payload.data)) {
         return { ok: false, error: "备份中的日程数据无效" };
@@ -100,7 +107,11 @@
         source: payload.format,
         data: payload.data,
         recordCount: Number.isFinite(payload.recordCount) ? payload.recordCount : countPlannerRecords(payload.data),
-        exportedAt: payload.exportedAt || payload.uploadedAt || ""
+        exportedAt: payload.exportedAt || payload.uploadedAt || "",
+        settings: extras.settings,
+        categories: extras.categories,
+        preferences: extras.preferences,
+        version: Number(payload.version) || 1
       };
     }
 
@@ -114,7 +125,11 @@
         source: payload.format,
         data,
         recordCount: countPlannerRecords(data),
-        exportedAt: payload.exportedAt || ""
+        exportedAt: payload.exportedAt || "",
+        settings: extras.settings,
+        categories: extras.categories,
+        preferences: extras.preferences,
+        version: Number(payload.version) || 1
       };
     }
 
@@ -124,7 +139,11 @@
         source: "planner-data",
         data: payload,
         recordCount: countPlannerRecords(payload),
-        exportedAt: ""
+        exportedAt: "",
+        settings: extras.settings,
+        categories: extras.categories,
+        preferences: extras.preferences,
+        version: Number(payload.version) || 1
       };
     }
 

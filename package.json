@@ -61,6 +61,7 @@
       "startup-policy.js",
       "window-bounds-policy.js",
       "import-policy.js",
+      "backup-policy.js",
       "app.js",
       "main.js",
       "preload.js",
