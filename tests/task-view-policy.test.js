@@ -16,7 +16,10 @@ assert.match(html, /data-list-kind="todo"/, "todo list should be a clickable lis
 assert.match(html, /data-list-kind="meeting"/, "meeting list should sit parallel to the todo title");
 assert.match(html, /id="listKindMenu"/, "narrow panels should offer a list-kind dropdown");
 assert.match(app, /useKindSelect/, "minimum column width should switch titles to a dropdown menu");
-assert.match(app, /LIST_KIND_DROPDOWN_MAX_WIDTH/, "dropdown should stay until dual titles fit beside search");
+assert.match(app, /LIST_KIND_DROPDOWN_MAX_WIDTH\s*=\s*320/, "dropdown floor must clear focus-shell dual-title clip (~280–300)");
+assert.match(app, /LIST_KIND_ACTIONS_MIN_WIDTH\s*=\s*56/, "dual titles must yield when quick-add is crushed");
+assert.match(app, /function listKindDualTitlesOverflow/, "dual titles must fall back to dropdown when the heading row still clips");
+assert.match(app, /function applyListKindChromeMode/, "list-kind chrome mode should centralize dual vs dropdown switching");
 assert.match(app, /taskPanelScaleProgress/, "title and 新增事项 chrome should scale with panel width");
 assert.match(app, /--task-add-font-size/, "新增事项 font should track the same scale as list titles");
 assert.match(app, /function openListKindMenu/, "list-kind dropdown should open a custom menu");

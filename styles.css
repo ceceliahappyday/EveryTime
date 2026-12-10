@@ -1189,6 +1189,7 @@ body.in-desktop.shell-focus .workspace-split-handle {
   gap: 8px;
   flex: 2 1 0;
   min-width: 0;
+  /* Allow JS fit-check (scrollWidth) to see dual-title overflow; avoid mid-glyph slices. */
   overflow: hidden;
 }
 .panel-heading-actions {
@@ -1210,10 +1211,11 @@ body.in-desktop.shell-focus .workspace-split-handle {
   display: inline-flex;
   align-items: baseline;
   flex-wrap: nowrap;
+  flex: 0 0 auto;
   gap: 0.28em;
-  min-width: 0;
-  max-width: 100%;
-  overflow: hidden;
+  min-width: max-content;
+  max-width: none;
+  overflow: visible;
 }
 .list-kind-option {
   margin: 0;
@@ -1274,6 +1276,8 @@ body.in-desktop.shell-focus .workspace-split-handle {
 }
 .list-kind-menu-label {
   min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
   white-space: nowrap;
 }
 .list-kind-menu-caret {
@@ -1769,8 +1773,10 @@ body.in-desktop.glass-mode .create-kind-menu-item:focus-visible {
   overflow: hidden;
 }
 .task-panel.density-md .list-kind-switch {
-  flex: 1 1 auto;
-  min-width: 0;
+  /* Keep full「待办清单 / 会议清单」glyphs; JS drops to dropdown if the row cannot fit. */
+  flex: 0 0 auto;
+  min-width: max-content;
+  overflow: visible;
 }
 .task-panel.density-md .panel-heading-lead {
   flex: 2 1 0;
@@ -9009,19 +9015,37 @@ body.in-desktop.shell-focus .list-kind-sep {
 }
 body.in-desktop.shell-focus .task-count-inline {
   display: inline;
+  flex: 0 0 auto;
   font-size: 14px;
   font-weight: 500;
   opacity: .72;
 }
 body.in-desktop.shell-focus .panel-heading-lead {
-  flex: 2 1 0;
+  flex: 1 1 auto;
   min-width: 0;
+}
+body.in-desktop.shell-focus .list-kind-switch {
+  flex: 0 0 auto;
+  min-width: max-content;
+  overflow: visible;
+}
+body.in-desktop.shell-focus .list-kind-menu {
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: 100%;
 }
 body.in-desktop.shell-focus .panel-heading-actions,
 body.in-desktop.shell-focus .task-side-slot {
   flex: 1 1 0;
   width: auto;
   min-width: 0;
+  max-width: none;
+}
+/* Focus shell is the full workspace — keep the frosted plate edge-to-edge. */
+body.in-desktop.shell-focus .task-panel {
+  box-sizing: border-box;
+  min-width: 0;
+  width: 100%;
   max-width: none;
 }
 body.in-desktop.shell-focus .task-list-toolbar .task-search {

@@ -77,6 +77,16 @@ if (!app.includes("applyListKind") || !app.includes("syncListKindSwitch")) {
 if (!app.includes("syncTaskPanelDensity") || !styles.includes("density-md")) {
   throw new Error("task panel should adapt layout density by width");
 }
+if (!app.includes("listKindDualTitlesOverflow") || !app.includes("applyListKindChromeMode")) {
+  throw new Error("task panel should detect clipped dual titles and fall back to the list-kind dropdown");
+}
+if (!/^\.list-kind-switch\s*\{[^}]*flex:\s*0\s+0\s+auto/m.test(styles)
+  && !/\.list-kind-switch\s*\{[^}]*flex:\s*0\s+0\s+auto/s.test(styles)) {
+  throw new Error("list-kind dual titles must not flex-shrink into mid-glyph slices");
+}
+if (!/body\.in-desktop\.shell-focus \.task-panel\s*\{[^}]*width:\s*100%/s.test(styles)) {
+  throw new Error("focus shell task panel must fill the workspace width");
+}
 const html = fs.readFileSync("index.html", "utf8");
 if (!app.includes("useKindSelect") || !html.includes('id="listKindMenu"') || !app.includes("openListKindMenu")) {
   throw new Error("minimum width should switch list kind to a custom dropdown");

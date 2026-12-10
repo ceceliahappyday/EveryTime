@@ -4812,8 +4812,15 @@ const TASK_PANEL_WIDTH_DEFAULT = 280;
 const TASK_PANEL_WIDTH_MIN = 200;
 const TASK_PANEL_WIDTH_MAX = 480;
 const TASK_PANEL_WIDTH_KEY = "today-planner-task-panel-width";
-/** Dual「待办清单 / 会议清单」only after the row can hold full labels at the narrow font. */
-const LIST_KIND_DROPDOWN_MAX_WIDTH = 268;
+/**
+ * Dual「待办清单 / 会议清单」only after the row can hold full labels beside quick-add.
+ * Focus shell (~280–300) also paints an inline count; the old 268px floor hard-clipped
+ * 「会议清单」mid-glyph and crushed the add field. Keep a floor above the focus shell
+ * and verify with a fit check (titles or a too-narrow actions slot).
+ */
+const LIST_KIND_DROPDOWN_MAX_WIDTH = 320;
+/** Minimum heading actions width before dual titles must yield to the dropdown. */
+const LIST_KIND_ACTIONS_MIN_WIDTH = 56;
 /** Width where title/add chrome reach their comfortable full size. */
 const TASK_PANEL_SCALE_FULL_WIDTH = 420;
 
@@ -4851,6 +4858,26 @@ function taskPanelScaleProgress(width) {
   return Math.min(1, Math.max(0, (width - TASK_PANEL_WIDTH_MIN) / span));
 }
 
+function applyListKindChromeMode(useKindSelect) {
+  if (el.taskViewTitle) el.taskViewTitle.hidden = useKindSelect;
+  if (el.listKindMenu) {
+    el.listKindMenu.hidden = !useKindSelect;
+    if (!useKindSelect) closeListKindMenu();
+  }
+  el.taskPanel?.classList.toggle("density-sm", useKindSelect);
+}
+
+function listKindDualTitlesOverflow() {
+  const switchEl = el.taskViewTitle;
+  if (!switchEl || switchEl.hidden) return false;
+  const lead = switchEl.closest(".panel-heading-lead") || switchEl.parentElement;
+  if (switchEl.scrollWidth > switchEl.clientWidth + 1) return true;
+  if (lead && lead.scrollWidth > lead.clientWidth + 1) return true;
+  const actions = lead?.parentElement?.querySelector(".panel-heading-actions");
+  if (actions && actions.clientWidth + 0.5 < LIST_KIND_ACTIONS_MIN_WIDTH) return true;
+  return false;
+}
+
 function syncTaskPanelDensity() {
   const panel = el.taskPanel;
   if (!panel) return;
@@ -4868,14 +4895,14 @@ function syncTaskPanelDensity() {
   panel.style.setProperty("--task-toolbar-h", `${toolbarH}px`);
   panel.style.setProperty("--quick-add-size", `${quickBtn}px`);
   panel.classList.toggle("density-md", width < 360);
-  panel.classList.toggle("density-sm", width < LIST_KIND_DROPDOWN_MAX_WIDTH);
   panel.classList.toggle("density-xs", width < 230);
-  // Only the true min column uses the dropdown; otherwise always full dual titles.
-  const useKindSelect = width < LIST_KIND_DROPDOWN_MAX_WIDTH;
-  if (el.taskViewTitle) el.taskViewTitle.hidden = useKindSelect;
-  if (el.listKindMenu) {
-    el.listKindMenu.hidden = !useKindSelect;
-    if (!useKindSelect) closeListKindMenu();
+  // Prefer dual titles when there is room; fall back to dropdown if the row still clips
+  // (shell-focus inline count, larger badge numbers, scaled type).
+  let useKindSelect = width < LIST_KIND_DROPDOWN_MAX_WIDTH;
+  applyListKindChromeMode(useKindSelect);
+  if (!useKindSelect && listKindDualTitlesOverflow()) {
+    useKindSelect = true;
+    applyListKindChromeMode(true);
   }
   if (el.listKindTodo) el.listKindTodo.textContent = "待办清单";
   if (el.listKindMeeting) el.listKindMeeting.textContent = "会议清单";
@@ -4890,7 +4917,7 @@ function syncTaskPanelDensity() {
 function syncQuickAddChrome(width = el.taskPanel?.clientWidth || state.taskPanelWidth || TASK_PANEL_WIDTH_DEFAULT) {
   // Add / search / continue-yesterday stay the same in todo and meeting lists.
   if (el.quickTaskInput && document.activeElement !== el.quickTaskInput) {
-    el.quickTaskInput.placeholder = "输入标题，回车新建";
+    el.quickTaskInput.placeholder = width < 320 ? "新建…" : "输入标题，回车新建";
     el.quickTaskInput.setAttribute("aria-label", "输入待办标题后回车快速新建，稍后可补充信息");
   }
   if (el.taskAddTrigger) {
