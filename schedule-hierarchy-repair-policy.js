@@ -156,7 +156,8 @@
 
   /**
    * Promote mismatched task_work titles into leaf children and retarget entries.
-   * calendar entries are left untouched. Idempotent by parentId + title.
+   * calendar entries are left untouched (meetings may hang on a parent as nested
+   * meeting rows). Idempotent by parentId + title.
    * Meeting-event same-title blocks are demoted to calendar instead of becoming todos.
    */
   function repairPlannerData(data = {}, {

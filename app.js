@@ -4686,13 +4686,19 @@ function getProjectSummaries(tasks = getAllTasks().map(({ task }) => task)) {
       !descendants.some(candidate => candidate.parentId === task.id && descendantIds.has(candidate.id))
     );
     const summaryTasks = leafTasks.length ? leafTasks : [root];
-    return ProjectSummaryPolicy.summarizeProject({
+    const summary = ProjectSummaryPolicy.summarizeProject({
       parent: root,
       children,
       summaryTasks,
       getTaskDuration,
       getTaskScheduledHours
     });
+    // Parent-hung meetings keep hours on the parent node; include every tree
+    // node's direct invest so those hours are not dropped from project totals.
+    const treeTasks = descendants.length ? [root, ...descendants] : [root];
+    summary.totalHours = treeTasks.reduce((sum, task) => sum + Number(getTaskDuration(task.id) || 0), 0);
+    summary.scheduledHours = treeTasks.reduce((sum, task) => sum + Number(getTaskScheduledHours(task.id) || 0), 0);
+    return summary;
   });
 }
 
@@ -7514,7 +7520,7 @@ function mountProjectGanttToolbar(statusProjects = [], ganttView = getGanttViewC
         <button type="button" class="gantt-period-button" data-period="future" title="${escapeHtml(ganttAxisNavTitle(state.projectScale, "future"))}">›</button>
       </div>
       <label class="gantt-toolbar-search">
-        <input type="search" data-gantt-search autocomplete="off" placeholder="搜索任务…/@人员" aria-label="在甘特图中搜索任务，或 @人员" title="与左侧搜索相同；匹配任务会高亮显示，上级任务保留为上下文" value="${escapeHtml(state.taskListSearch || "")}"/>
+        <input type="search" data-gantt-search autocomplete="off" placeholder="搜索任务/会议…/@人员" aria-label="在甘特图中搜索任务或会议，或 @人员" title="与左侧搜索相同；匹配任务/会议会高亮显示，上级任务保留为上下文；已挂到任务下的会议也可按会议名搜到" value="${escapeHtml(state.taskListSearch || "")}"/>
       </label>
     </div>
     <div class="gantt-legend">
@@ -7587,6 +7593,19 @@ function buildGanttSearchMatcher(tasks = getAllTasks().map(({ task }) => task)) 
     );
   }
   const matchIds = new Set(candidates.map(task => task.id).filter(Boolean));
+  // Linked meetings are usually folded into the parent task row; still surface that
+  // parent when the search text matches the meeting title.
+  if (ownerSearch.textQuery && typeof GanttViewPolicy?.collectLinkedTaskIdsForMeetingSearch === "function") {
+    const linkedHits = GanttViewPolicy.collectLinkedTaskIdsForMeetingSearch({
+      meetings: getCalendarMeetingSummaries(),
+      textQuery: ownerSearch.textQuery,
+      normalizeSearchText: value => TaskOptionPolicy.normalizeSearchText(value),
+      resolveLinkedTaskId: meeting => String(
+        meeting?.linkedTaskId || resolveMeetingLinkedTaskId(meeting?.entries) || ""
+      ).trim()
+    });
+    linkedHits.forEach(id => matchIds.add(id));
+  }
   return {
     hasSearch: true,
     ownerSearch,
@@ -7595,16 +7614,30 @@ function buildGanttSearchMatcher(tasks = getAllTasks().map(({ task }) => task)) 
   };
 }
 
-function meetingMatchesGanttSearch(meeting, searchMatcher) {
-  if (!searchMatcher?.hasSearch) return true;
-  const linkedId = String(meeting?.linkedTaskId || "").trim();
-  if (linkedId && searchMatcher.matchIds.has(linkedId)) return true;
+function meetingTitleMatchesGanttSearch(meeting, searchMatcher) {
+  if (!searchMatcher?.hasSearch) return false;
   const textQuery = searchMatcher.ownerSearch?.textQuery || "";
   if (!textQuery) return false;
+  if (typeof GanttViewPolicy?.meetingTitleMatchesSearch === "function") {
+    return GanttViewPolicy.meetingTitleMatchesSearch(
+      meeting,
+      textQuery,
+      value => TaskOptionPolicy.normalizeSearchText(value)
+    );
+  }
   const keywords = TaskOptionPolicy.normalizeSearchText(textQuery).split(" ").filter(Boolean);
   if (!keywords.length) return false;
   const searchable = TaskOptionPolicy.normalizeSearchText(meeting?.title || "");
   return keywords.every(keyword => searchable.includes(keyword));
+}
+
+function meetingMatchesGanttSearch(meeting, searchMatcher) {
+  if (!searchMatcher?.hasSearch) return true;
+  if (meetingTitleMatchesGanttSearch(meeting, searchMatcher)) return true;
+  const linkedId = String(
+    meeting?.linkedTaskId || resolveMeetingLinkedTaskId(meeting?.entries) || ""
+  ).trim();
+  return Boolean(linkedId && searchMatcher.matchIds.has(linkedId));
 }
 
 function syncTaskListSearchFromGantt(value = "") {
@@ -7799,13 +7832,33 @@ function resolveMeetingCategory(meeting = {}) {
   return [...counts.entries()].sort((a, b) => b[1] - a[1] || String(a[0]).localeCompare(String(b[0])))[0][0];
 }
 
-/** Linked meetings already paint on their task row (meetingSegments); skip a second gantt row. */
-function meetingGanttRowSuppressed(meeting) {
+/**
+ * Leaf-linked meetings paint on the leaf row (meetingSegments) — skip a duplicate row.
+ * Parent-linked meetings stay as nested meeting rows beside child tasks.
+ * Search by meeting title can still reveal a leaf-linked meeting row.
+ */
+function meetingGanttRowSuppressed(meeting, searchMatcher = null) {
   const linkedId = String(
     meeting?.linkedTaskId || resolveMeetingLinkedTaskId(meeting?.entries) || ""
   ).trim();
   if (!linkedId) return false;
-  return Boolean(findTask(linkedId)?.task);
+  const linkedTask = findTask(linkedId)?.task;
+  const linkedTaskExists = Boolean(linkedTask);
+  const linkedTaskIsParent = linkedTaskExists && hasChildTasks(linkedId);
+  if (typeof GanttViewPolicy?.shouldSuppressLinkedMeetingRow === "function") {
+    return GanttViewPolicy.shouldSuppressLinkedMeetingRow({
+      meeting,
+      linkedTaskExists,
+      linkedTaskIsParent,
+      searchActive: Boolean(searchMatcher?.hasSearch),
+      textQuery: searchMatcher?.ownerSearch?.textQuery || "",
+      normalizeSearchText: value => TaskOptionPolicy.normalizeSearchText(value)
+    });
+  }
+  if (!linkedTaskExists) return false;
+  if (linkedTaskIsParent) return false;
+  if (searchMatcher?.hasSearch && meetingTitleMatchesGanttSearch(meeting, searchMatcher)) return false;
+  return true;
 }
 
 function meetingGanttRowId(meeting, parentTaskId = "") {
@@ -9016,7 +9069,7 @@ function renderProjectSchedule() {
   const sourceMeetings = getCalendarMeetingSummaries();
   let meetings = ganttView.showMeetings === false
     ? []
-    : sourceMeetings.filter(meeting => !meetingGanttRowSuppressed(meeting));
+    : sourceMeetings.filter(meeting => !meetingGanttRowSuppressed(meeting, searchMatcher));
   if (ganttView.investedOnly && meetings.length) {
     meetings = meetings.filter(meeting => meetingHasInvestedInGanttWindow(meeting, windowInfo));
   }
@@ -9073,7 +9126,15 @@ function renderProjectSchedule() {
   }
   const buckets = projectTimelineBuckets(projects, state.projectScale, meetings);
   const taskHours = projects.reduce((sum, project) => sum + project.totalHours, 0);
-  const meetingHours = meetings.reduce((sum, meeting) => sum + meeting.totalHours, 0);
+  // Linked meeting hours already sit on their task via taskId (in taskHours).
+  // Only unlinked meeting rows add extra hours here.
+  const meetingHours = sourceMeetings.reduce((sum, meeting) => {
+    const linkedId = String(
+      meeting.linkedTaskId || resolveMeetingLinkedTaskId(meeting.entries) || ""
+    ).trim();
+    if (linkedId && findTask(linkedId)?.task) return sum;
+    return sum + (Number(meeting.totalHours) || 0);
+  }, 0);
   el.loggedHours.textContent = `${trimNumber(taskHours + meetingHours)}h`;
   el.freeHours.textContent = meetings.length
     ? `${projects.length} 项 · ${meetings.length} 会议`
@@ -9416,7 +9477,8 @@ function getChildInvestedHours(taskId) {
 
 function resolveGanttRowProgress(task, { isParent = false, progress = null } = {}) {
   if (isParent) {
-    const childInvested = getChildInvestedHours(task.id);
+    // Parent may host hung meetings directly; roll those in with descendant leaf hours.
+    const childInvested = getTaskDuration(task.id) + getChildInvestedHours(task.id);
     const planHours = getTaskProgressPlanHours(task);
     const nextProgress = progress == null
       ? ProjectSummaryPolicy.parentPlanProgressPercent({
@@ -9431,7 +9493,7 @@ function resolveGanttRowProgress(task, { isParent = false, progress = null } = {
       childInvested,
       planHours,
       investedHours: childInvested,
-      scheduledHours: getChildScheduledHours(task.id)
+      scheduledHours: getTaskScheduledHours(task.id) + getChildScheduledHours(task.id)
     };
   }
   const investedHours = getTaskDuration(task.id);
@@ -9980,6 +10042,7 @@ function createProjectGanttRow(task, buckets, scale = "day", rootId = "", option
   });
   const actual = taskActualTimelineParts(task, buckets, scale, {
     ...options,
+    isParent: isParentRow,
     progress: progressInfo.progress
   });
   const cutoff = task.dueDate ? taskTimelineOffset(task.dueDate, buckets, scale) : null;
@@ -10652,6 +10715,8 @@ function linkMeetingToTaskByEntryId(entryId, taskId) {
     showToast("未找到目标任务", 2600);
     return false;
   }
+  // 会议是任务树下的一种存在形式：直接挂在目标任务/父级下，不另建同名待办叶子。
+  // 父级下可同时有子任务行与会议行；工时计入该挂接任务。
   const category = typeof TaskCategoryPolicy?.resolveTaskCategory === "function"
     ? TaskCategoryPolicy.resolveTaskCategory(parent)
     : (parent.category || "work");
@@ -10671,10 +10736,18 @@ function linkMeetingToTaskByEntryId(entryId, taskId) {
   state.projectCollapsedTasks.delete(parentId);
   ensureGanttTaskTreeForReparent();
   ensureGanttTreeDepthForChild(1);
+  invalidateTaskScheduleEntriesIndex();
+  invalidateCalendarEntryCaches();
   saveData();
   render();
   selectGanttTaskRow(parentId);
-  showToast(`已将会议「${meeting.title}」挂到「${parent.title}」下（会议计入该任务投入）`, 4600);
+  const underParent = hasChildTasks(parentId);
+  showToast(
+    underParent
+      ? `已将会议「${meeting.title}」挂到「${parent.title}」下（与子任务并列，计入该任务投入）`
+      : `已将会议「${meeting.title}」挂到「${parent.title}」（会议计入该任务投入）`,
+    4600
+  );
   return true;
 }
 
@@ -11525,7 +11598,13 @@ function taskActualTimelineParts(task, buckets, scale = "day", options = {}) {
   const investedItems = options.investedItems || getTaskScheduleEntries(task.id)
     .filter(item => getEntryInvestedHours(item.dateKey, item.entry) > 0);
   const workItems = investedItems.filter(item => !isGanttMeetingEntry(item.entry));
-  const meetingItems = investedItems.filter(item => isGanttMeetingEntry(item.entry));
+  let meetingItems = investedItems.filter(item => isGanttMeetingEntry(item.entry));
+  if (options.isParent) {
+    // Meetings hung on this parent render as nested meeting rows; don't also
+    // paint them on the parent track. Descendant leaf meeting invest still rolls up.
+    const parentId = String(task?.id || "").trim();
+    meetingItems = meetingItems.filter(item => String(item.entry?.taskId || "").trim() !== parentId);
+  }
   const { workSegments, meetingSegments } = buildTaskGanttInvestSegments(
     workItems,
     meetingItems,
@@ -12648,9 +12727,12 @@ function saveEntry() {
 }
 
 function finalizeEntrySave({ payload, existingEntry, previousTaskId, taskId, dateKey = state.editingEntryDateKey || state.selectedDate }) {
-  // 工时只落叶子：若选的是父级，自动在其下新建/复用同名子任务再记投入。
+  // 任务处理：工时只落叶子，挂父级时按投入名建/复用子任务。
+  // 会议：可直接挂在叶子或父级下，作为树中的会议行，不另建同名待办。
   const linkedTaskId = taskId
-    ? ensureScheduleLinkedLeafTask(taskId, payload, dateKey)
+    ? (payload.entryType === "calendar"
+      ? String(taskId).trim()
+      : ensureScheduleLinkedLeafTask(taskId, payload, dateKey))
     : "";
   if (taskId && !linkedTaskId) return;
   payload.taskId = linkedTaskId;
@@ -12712,7 +12794,8 @@ function finalizeEntrySave({ payload, existingEntry, previousTaskId, taskId, dat
 }
 
 /** 工时只落叶子：选父级时按日程标题在其下复用或新建子任务。 */
-function ensureScheduleLinkedLeafTask(taskId, entryPayload, dateKey = state.selectedDate) {
+function ensureScheduleLinkedLeafTask(taskId, entryPayload, dateKey = state.selectedDate, options = {}) {
+  const silent = Boolean(options?.silent);
   let task = findTask(taskId)?.task;
   if (!task) {
     invalidateTaskLookupCaches();
@@ -12726,16 +12809,16 @@ function ensureScheduleLinkedLeafTask(taskId, entryPayload, dateKey = state.sele
     parentTitle: task.title || ""
   });
   if (!leafTitle) {
-    showToast(`「${task.title}」是父级，请填写子任务名称`);
+    if (!silent) showToast(`「${task.title}」是父级，请填写子任务名称`);
     return "";
   }
   if (TodoListPolicy.normalizeTitle(leafTitle) === TodoListPolicy.normalizeTitle(task.title)) {
-    showToast("子任务名称不能与父级相同");
+    if (!silent) showToast("子任务名称不能与父级相同");
     return "";
   }
   const existingLeaf = findLeafUnderParentByTitle(task.id, leafTitle);
   if (existingLeaf) {
-    showToast(`工时已记在「${existingLeaf.title}」`);
+    if (!silent) showToast(`工时已记在「${existingLeaf.title}」`);
     return existingLeaf.id;
   }
   const leaf = createTaskFromEntryPayload(
@@ -12751,7 +12834,7 @@ function ensureScheduleLinkedLeafTask(taskId, entryPayload, dateKey = state.sele
   );
   leaf.parentId = task.id;
   if (task.owner) leaf.owner = task.owner;
-  showToast(`已在「${task.title}」下新建「${leaf.title}」并记入投入`);
+  if (!silent) showToast(`已在「${task.title}」下新建「${leaf.title}」并记入投入`);
   return leaf.id;
 }
 
@@ -13352,7 +13435,7 @@ function updateEntryFieldLocks() {
     el.entryTaskTrigger.title = lockLinkUi
       ? "任务处理已挂接时不能改关联；可改成会议日程后再调整，或只改时间与投入内容"
       : (isMeeting
-        ? "会议可可选挂叶子或父级以计入工时；挂父级时按会议名自动建子任务"
+        ? "会议可挂到叶子或父级以计入工时；挂到父级时与子任务并列显示为会议行"
         : "可选叶子、父级，或「新建独立任务」（本日程即顶层叶子）");
   }
   if (lockLinkUi) closeEntryTaskPopup();
