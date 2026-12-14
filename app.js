@@ -1174,11 +1174,11 @@ let shellLayoutObserverWidth = 0;
 
 // Dual-pane becomes unusable below this; auto-collapse to todo-only (联动隐藏视图).
 const SHELL_FOCUS_MAX_WIDTH = 720;
-// 敬业签登录窗实测约 364px；主进程曾把 set-bounds 钳在 380，导致永远缩不下去。
-// 默认窄壳 300、可拖到 280，低于敬业签登录窗量级。
-const FOCUS_SHELL_WIDTH = 300;
+// Focus chrome keeps 显示视图 + date + progress/AI all visible (no hide-into-☰).
+// Full chrome + dual list titles need ~360–380; default 400 leaves edge padding.
+const FOCUS_SHELL_WIDTH = 400;
 const FOCUS_SHELL_MIN_HEIGHT = 640;
-const FOCUS_SHELL_MIN_WIDTH = 280;
+const FOCUS_SHELL_MIN_WIDTH = 380;
 const SCHEDULE_REVEALED_STORAGE_KEY = "today-planner-schedule-revealed";
 const VIEW_EXPAND_WIDTHS = {
   day: 920,
@@ -1206,30 +1206,23 @@ function syncShellLayoutClasses(widthHint) {
   const desktop = document.body.classList.contains("in-desktop");
   const width = Number.isFinite(widthHint) ? widthHint : measureLayoutWidth();
   const wasFocus = document.body.classList.contains("shell-focus");
-  const wasFocusTight = document.body.classList.contains("shell-focus-tight");
   const narrow = desktop && width < 1180;
   const compact = desktop && width < 960;
   // Todo-only shell is driven by scheduleRevealed (视图显隐), not raw width —
   // so revealing a view can expand the window without remounting the left list.
   const focus = desktop && !state.scheduleRevealed;
-  // ~300 content width: drop inline count so quick-add / continue stay whole.
-  const focusTight = focus && width < 320;
   document.body.classList.toggle("shell-narrow", narrow);
   document.body.classList.toggle("shell-compact-topbar", compact);
   document.body.classList.toggle("shell-focus", focus);
-  document.body.classList.toggle("shell-focus-tight", focusTight);
   document.body.classList.toggle("schedule-revealed", desktop && state.scheduleRevealed);
   if (!focus) {
     document.body.classList.remove("task-panel-open");
-    document.body.classList.remove("shell-focus-tight");
     closeFocusViewMenu();
   }
   syncFocusViewButtonChrome();
   syncFocusSurfaceVisibility(focus, compact);
-  if (wasFocus !== focus || wasFocusTight !== focusTight) {
-    updateDateNavigationChrome();
-  }
   if (wasFocus !== focus) {
+    updateDateNavigationChrome();
     syncListKindSwitch();
   }
   // Focus toggle changes task-panel width from full-window ↔ split column;
@@ -1331,15 +1324,6 @@ function syncHeaderOverflow() {
     if (el.headerTools.parentElement !== el.headerToolsSlot) {
       el.headerToolsSlot.appendChild(el.headerTools);
     }
-    if (el.headerPinnedActions && el.headerActions
-      && el.headerPinnedActions.parentElement !== el.headerActions) {
-      const settings = el.settingsButton;
-      if (settings && settings.parentElement === el.headerActions) {
-        el.headerActions.insertBefore(el.headerPinnedActions, settings);
-      } else {
-        el.headerActions.appendChild(el.headerPinnedActions);
-      }
-    }
     setHeaderMoreButtonVisible(false);
     document.body.classList.remove("header-tools-overflow");
     syncHeaderChromeCollapse(false);
@@ -1363,18 +1347,16 @@ function syncHeaderOverflow() {
     return Math.ceil(node.getBoundingClientRect().width) || node.offsetWidth || 0;
   };
 
-  const moreWidth = chromeCollapse ? 28 : 34;
+  const moreWidth = 34;
   const toolsWidth = visibleWidth(el.headerTools);
   const settingsWidth = chromeCollapse ? 0 : visibleWidth(el.settingsButton);
-  const focusTight = chromeCollapse && document.body.classList.contains("shell-focus-tight");
-  // Progress + AI stay pinned except on sub-320 focus, where they join ☰ so the
-  // trailing icons are not half-cut against the rounded shell edge.
-  const pinnedActionsWidth = focusTight ? 0 : visibleWidth(el.headerPinnedActions);
+  // Progress + AI stay pinned on the main chrome; always reserve their width.
+  const pinnedActionsWidth = visibleWidth(el.headerPinnedActions);
   const panelToggle = el.taskPanelToggle;
   const toggleWidth = visibleWidth(panelToggle);
   const viewWidth = chromeCollapse ? 0 : visibleWidth(el.viewSwitcher);
-  // When chrome is collapsed, 显示视图 is CSS-hidden into ☰ — do not reserve it.
-  const focusViewWidth = chromeCollapse ? 0 : visibleWidth(el.focusViewChrome || el.focusViewButton);
+  // Focus keeps 显示视图 on the bar (only settings/window chrome collapse into ☰).
+  const focusViewWidth = visibleWidth(el.focusViewChrome || el.focusViewButton);
   const windowWidth = chromeCollapse ? 0 : visibleWidth(document.querySelector(".window-controls"));
   const brandWidth = visibleWidth(document.querySelector(".brand"));
   const dateWidth = visibleWidth(el.topbarMain || document.querySelector(".topbar-main"));
@@ -1382,9 +1364,7 @@ function syncHeaderOverflow() {
     const style = getComputedStyle(topbar);
     return (Number.parseFloat(style.paddingLeft) || 0) + (Number.parseFloat(style.paddingRight) || 0);
   })();
-  const topbarGap = Number.parseFloat(getComputedStyle(topbar).columnGap)
-    || Number.parseFloat(getComputedStyle(topbar).gap)
-    || 10;
+  const topbarGap = Number.parseFloat(getComputedStyle(topbar).columnGap) || 10;
 
   // Budget left after reserved chrome that must never clip.
   const reservedTrailing = settingsWidth + pinnedActionsWidth + focusViewWidth + moreWidth + windowWidth + gap * 3;
@@ -1399,17 +1379,6 @@ function syncHeaderOverflow() {
     || measureLayoutWidth() < 1180
     || toolsNeedRoom;
 
-  const restorePinnedToActions = () => {
-    if (!el.headerPinnedActions || !actions) return;
-    if (el.headerPinnedActions.parentElement === actions) return;
-    const settings = el.settingsButton;
-    if (settings && settings.parentElement === actions) {
-      actions.insertBefore(el.headerPinnedActions, settings);
-    } else {
-      actions.appendChild(el.headerPinnedActions);
-    }
-  };
-
   if (forceOverflow) {
     // Keep chrome menu after tools so the tray reads tools → view/settings → window.
     if (el.headerChromeMenu && el.headerChromeMenu.parentElement !== el.headerMoreMenu) {
@@ -1418,19 +1387,9 @@ function syncHeaderOverflow() {
     if (el.headerTools.parentElement !== el.headerMoreMenu) {
       el.headerMoreMenu.insertBefore(el.headerTools, el.headerChromeMenu || null);
     }
-    if (focusTight && el.headerPinnedActions) {
-      // tools → progress/AI → chrome actions
-      if (el.headerPinnedActions.parentElement !== el.headerMoreMenu) {
-        el.headerMoreMenu.insertBefore(el.headerPinnedActions, el.headerChromeMenu || null);
-      }
-    } else {
-      restorePinnedToActions();
-    }
     setHeaderMoreButtonVisible(true);
     document.body.classList.add("header-tools-overflow");
     syncHeaderChromeCollapse(chromeCollapse);
-  } else {
-    restorePinnedToActions();
   }
 
   if (!forceOverflow && menuWasOpen) closeHeaderOverflowMenu();
@@ -4925,20 +4884,12 @@ function syncTaskPanelDensity() {
   if (!panel) return;
   const width = panel.clientWidth || state.taskPanelWidth || TASK_PANEL_WIDTH_DEFAULT;
   const t = taskPanelScaleProgress(width);
-  const focusShell = document.body.classList.contains("shell-focus");
   // Narrow baseline matches the best-looking min column; widen in step with 新增事项.
-  // Focus shell keeps titles compact so quick-add is not half-cut at ~280–300.
-  let titleSize = Math.round((14 + t * 6) * 10) / 10; // 14 → 20
-  let addFont = Math.round((12 + t * 2.5) * 10) / 10; // 12 → 14.5
-  let toolbarH = Math.round(28 + t * 4); // 28 → 32
-  let quickBtn = Math.round(26 + t * 4); // 26 → 30
-  if (focusShell) {
-    titleSize = Math.min(titleSize, width < 300 ? 14 : 15);
-    addFont = Math.min(addFont, 11);
-    toolbarH = Math.min(toolbarH, 28);
-    quickBtn = Math.min(quickBtn, 24);
-  }
+  const titleSize = Math.round((14 + t * 6) * 10) / 10; // 14 → 20
+  const addFont = Math.round((12 + t * 2.5) * 10) / 10; // 12 → 14.5
   const sideActionRem = (4.35 + t * 1.15).toFixed(2); // ~4.35 → 5.5
+  const toolbarH = Math.round(28 + t * 4); // 28 → 32
+  const quickBtn = Math.round(26 + t * 4); // 26 → 30
   panel.style.setProperty("--task-title-size", `${titleSize}px`);
   panel.style.setProperty("--task-add-font-size", `${addFont}px`);
   panel.style.setProperty("--task-side-action-w", `${sideActionRem}rem`);
@@ -4959,24 +4910,15 @@ function syncTaskPanelDensity() {
   syncListKindMenu();
   if (el.continueYesterdayButton) {
     const label = el.continueYesterdayButton.querySelector(".task-side-label");
-    // Focus shell: short / icon-only so search + continue share one row without clipping.
-    const tight = document.body.classList.contains("shell-focus-tight") || width < 260;
-    const shortContinue = tight || width < 280 || document.body.classList.contains("shell-focus");
-    if (label) label.textContent = tight ? "" : shortContinue ? "昨天" : "继续昨天";
-    el.continueYesterdayButton.title = "查看昨天有投入可继续的任务，以及昨天的会议";
-    el.continueYesterdayButton.setAttribute(
-      "aria-label",
-      tight ? "继续昨天" : shortContinue ? "昨天" : "继续昨天"
-    );
+    if (label) label.textContent = width < 230 ? "昨天" : "继续昨天";
   }
   syncQuickAddChrome(width);
 }
 
 function syncQuickAddChrome(width = el.taskPanel?.clientWidth || state.taskPanelWidth || TASK_PANEL_WIDTH_DEFAULT) {
   // Add / search / continue-yesterday stay the same in todo and meeting lists.
-  const focusTight = document.body.classList.contains("shell-focus-tight");
   if (el.quickTaskInput && document.activeElement !== el.quickTaskInput) {
-    el.quickTaskInput.placeholder = width < 320 || focusTight ? "新建…" : "输入标题，回车新建";
+    el.quickTaskInput.placeholder = width < 320 ? "新建…" : "输入标题，回车新建";
     el.quickTaskInput.setAttribute("aria-label", "输入待办标题后回车快速新建，稍后可补充信息");
   }
   if (el.taskAddTrigger) {
@@ -4984,7 +4926,7 @@ function syncQuickAddChrome(width = el.taskPanel?.clientWidth || state.taskPanel
     el.taskAddTrigger.setAttribute("aria-label", "打开完整新建表单");
   }
   if (el.taskListSearch && !(el.taskListSearch.value || "").trim()) {
-    el.taskListSearch.placeholder = width < 260 || focusTight ? "搜索..." : width < 320 ? "搜索.../@" : "搜索.../@人员";
+    el.taskListSearch.placeholder = width < 230 ? "搜索.../@" : "搜索.../@人员";
     el.taskListSearch.setAttribute("aria-label", "搜索全部待办与会议，或 @人员（责任人/参会人）");
   }
 }
@@ -15117,12 +15059,8 @@ function updateDateNavigationChrome() {
   if (el.monthLabel) {
     const date = fromDateKey(state.selectedDate);
     if (document.body.classList.contains("shell-focus")) {
-      // Tight focus: drop weekday so ☰ + progress + AI keep a clear right margin.
-      const tight = document.body.classList.contains("shell-focus-tight");
       el.monthLabel.textContent = date
-        ? tight
-          ? `${date.getMonth() + 1}月${date.getDate()}日`
-          : `${date.getMonth() + 1}月${date.getDate()}日 · ${WEEKDAY_NAMES[date.getDay()]}`
+        ? `${date.getMonth() + 1}月${date.getDate()}日 · ${WEEKDAY_NAMES[date.getDay()]}`
         : "";
     } else if (document.body.classList.contains("shell-narrow") && date && view === "day") {
       el.monthLabel.textContent = `${date.getMonth() + 1}月${date.getDate()}日 · ${WEEKDAY_NAMES[date.getDay()]}`;

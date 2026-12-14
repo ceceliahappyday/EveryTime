@@ -78,8 +78,8 @@ assert.ok(app.includes("hideScheduleSurface"));
 assert.ok(app.includes("maybeAutoHideScheduleForWidth"));
 assert.ok(app.includes("scheduleRevealed"));
 assert.ok(app.includes("FOCUS_SHELL_WIDTH"));
-assert.match(app, /FOCUS_SHELL_WIDTH\s*=\s*300/, "focus shell width should follow 敬业签 narrow scale");
-assert.match(app, /FOCUS_SHELL_MIN_WIDTH\s*=\s*280/, "user drag must be able to reach ~280px");
+assert.match(app, /FOCUS_SHELL_WIDTH\s*=\s*400/, "focus shell width must fit full chrome (显示视图+progress/AI)");
+assert.match(app, /FOCUS_SHELL_MIN_WIDTH\s*=\s*380/, "live drag floor must keep full focus chrome visible");
 assert.ok(app.includes("bindFocusViewMenu"));
 assert.ok(app.includes("toggleMaximize"));
 assert.match(
@@ -144,17 +144,7 @@ assert.match(toolsBlock, /id="exportButton"/, "export stays in overflowable tool
 assert.doesNotMatch(toolsBlock, /id="progressReviewButton"/, "progress must not live in overflowable tools");
 assert.doesNotMatch(toolsBlock, /id="aiAssistantButton"/, "AI must not live in overflowable tools");
 assert.match(app, /pinnedActionsWidth/, "overflow budget must reserve pinned progress/AI width");
-assert.match(
-  app,
-  /focusTight && el\.headerPinnedActions/,
-  "sub-320 focus may tuck progress/AI into ☰ so trailing chrome is not clipped"
-);
 const styles = fs.readFileSync(path.join(__dirname, "..", "styles.css"), "utf8");
-assert.match(
-  styles,
-  /shell-focus\.shell-focus-tight \.header-actions > \.header-pinned-actions[\s\S]*display:\s*none\s*!important/s,
-  "tight focus topbar must not keep a half-cut progress/AI pair"
-);
 assert.match(styles, /\.header-icon-action/, "pinned progress/AI should use icon-button chrome");
 assert.match(
   styles,

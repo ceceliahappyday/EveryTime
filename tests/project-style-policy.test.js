@@ -231,8 +231,8 @@ assert.match(
 );
 assert.match(
   styles,
-  /body\.in-desktop\.shell-focus(?:\.shell-(?:narrow|compact-topbar))? \.topbar-main[\s\S]*?min-width:\s*0/s,
-  "focus date cluster must be allowed to shrink so trailing chrome is not clipped"
+  /body\.in-desktop\.shell-focus(?:\.shell-(?:narrow|compact-topbar))? \.topbar-main[\s\S]*?min-width:\s*max-content/s,
+  "focus date cluster must keep intrinsic width including ← date →"
 );
 assert.match(
   styles,
@@ -351,11 +351,6 @@ assert.match(
 );
 assert.match(
   styles,
-  /body\.in-desktop\.shell-focus\.header-chrome-collapsed \.focus-view-chrome[\s\S]*display:\s*none\s*!important/s,
-  "collapsed focus chrome must hide inline 显示视图 so pinned progress/AI are not clipped"
-);
-assert.match(
-  styles,
   /body\.in-desktop \.focus-view-chrome\.desktop-only[\s\S]*display:\s*none\s*!important/s,
   "default desktop must hide 视图 until shell-focus or schedule-revealed"
 );
@@ -371,13 +366,33 @@ assert.match(
 );
 assert.match(
   app,
-  /FOCUS_SHELL_WIDTH\s*=\s*300/,
-  "todo-only shell should track 敬业签-scale narrow width (~300)"
+  /FOCUS_SHELL_WIDTH\s*=\s*400/,
+  "todo-only shell must be wide enough for full focus chrome without hiding controls"
+);
+assert.match(
+  app,
+  /FOCUS_SHELL_MIN_WIDTH\s*=\s*380/,
+  "focus shell drag floor must keep 显示视图 + progress/AI visible"
 );
 assert.match(
   require("fs").readFileSync(require("path").join(__dirname, "..", "main.js"), "utf8"),
-  /MIN_WINDOW_WIDTH\s*=\s*280/,
-  "main process must not re-clamp set-bounds above the focus shell minimum"
+  /MIN_WINDOW_WIDTH\s*=\s*380/,
+  "main process min width must match renderer focus chrome floor"
+);
+assert.match(
+  styles,
+  /header-chrome-collapsed #settingsButton\.header-pinned[\s\S]*display:\s*none\s*!important/s,
+  "collapsed chrome may hide settings/window controls"
+);
+assert.doesNotMatch(
+  styles,
+  /header-chrome-collapsed \.focus-view-chrome[\s\S]*display:\s*none\s*!important/s,
+  "collapsed chrome must not hide 显示视图 — keep it on the focus topbar"
+);
+assert.match(
+  styles,
+  /body\.in-desktop\.shell-focus(?:\.shell-(?:narrow|compact-topbar))? \.topbar[\s\S]*?flex-wrap:\s*wrap/s,
+  "focus topbar may wrap so controls stay visible instead of clipping"
 );
 assert.doesNotMatch(
   require("fs").readFileSync(require("path").join(__dirname, "..", "main.js"), "utf8"),

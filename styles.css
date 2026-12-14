@@ -8478,37 +8478,6 @@ body.in-desktop.shell-focus .header-pinned-actions,
 body.in-desktop.header-chrome-collapsed .header-pinned-actions {
   display: inline-flex !important;
 }
-/* Sub-320 focus: progress/AI live in the ☰ tray (moved by syncHeaderOverflow). */
-body.in-desktop.shell-focus.shell-focus-tight .header-actions > .header-pinned-actions {
-  display: none !important;
-}
-body.in-desktop .header-more-menu > .header-pinned-actions {
-  display: grid !important;
-  gap: 0;
-  width: 100%;
-  margin: 0;
-}
-body.in-desktop .header-more-menu > .header-pinned-actions .header-icon-action {
-  width: 100%;
-  min-width: 0;
-  height: var(--header-menu-row-h) !important;
-  min-height: var(--header-menu-row-h) !important;
-  padding: 0 12px !important;
-  justify-content: flex-start;
-  gap: 12px;
-  border: 0 !important;
-  border-radius: 8px;
-  background: transparent !important;
-  box-shadow: none !important;
-}
-body.in-desktop .header-more-menu > .header-pinned-actions .header-icon-action .btn-label {
-  display: inline !important;
-  font: 500 13px/1.2 "PingFang SC", "Microsoft YaHei", sans-serif !important;
-}
-body.in-desktop .header-more-menu > .header-pinned-actions .header-icon-action:hover,
-body.in-desktop .header-more-menu > .header-pinned-actions .header-icon-action:focus-visible {
-  background: rgba(101, 180, 177, .14) !important;
-}
 body.in-desktop .header-overflow {
   position: relative;
   display: inline-flex;
@@ -8660,7 +8629,8 @@ body.in-desktop .header-chrome-menu button.is-danger:focus-visible {
   background: rgba(185, 76, 72, .14) !important;
   color: #b94c48;
 }
-body.in-desktop.header-chrome-collapsed .focus-view-chrome,
+/* Collapsed chrome still keeps 显示视图 on the bar; only settings + window
+   controls move into ☰ so the focus header is not stripped of its view affordance. */
 body.in-desktop.header-chrome-collapsed #settingsButton.header-pinned,
 body.in-desktop.header-chrome-collapsed .window-controls {
   display: none !important;
@@ -8868,15 +8838,17 @@ body.in-desktop.shell-focus.shell-narrow .topbar,
 body.in-desktop.shell-focus.shell-compact-topbar .topbar {
   display: flex;
   align-items: center;
-  flex-wrap: nowrap;
+  /* Prefer one row; wrap as a safety valve so controls stay visible instead of clipping. */
+  flex-wrap: wrap;
+  row-gap: 4px;
+  column-gap: 6px;
   /* date cluster | spacer | actions(含视图) | window — flex avoids grid
      column squeeze that let 视图 paint over the date → control. */
-  gap: 4px;
-  height: 52px;
-  min-height: 52px;
-  /* Keep trailing icons clear of the 16px shell radius clip. */
-  padding: 0 12px;
-  overflow: hidden;
+  gap: 6px;
+  height: auto;
+  min-height: 56px;
+  padding: 6px 12px;
+  overflow: visible;
   box-sizing: border-box;
 }
 body.in-desktop.shell-focus .brand,
@@ -8886,53 +8858,49 @@ body.in-desktop.shell-focus .topbar-main,
 body.in-desktop.shell-focus.shell-narrow .topbar-main,
 body.in-desktop.shell-focus.shell-compact-topbar .topbar-main {
   display: flex !important;
-  flex: 1 1 auto;
+  flex: 0 0 auto;
   grid-column: auto !important;
-  width: auto;
-  min-width: 0 !important;
-  max-width: 100%;
-  overflow: hidden;
+  width: max-content;
+  min-width: max-content !important;
+  max-width: none;
+  overflow: visible;
 }
 body.in-desktop.shell-focus .date-controls {
   display: flex !important;
-  flex: 1 1 auto;
-  min-width: 0;
-  max-width: 100%;
-  gap: 2px;
+  flex: 0 0 auto;
+  min-width: max-content;
+  gap: 3px;
 }
 body.in-desktop.shell-focus #todayButton { display: none !important; }
 body.in-desktop.shell-focus .date-picker-button {
-  flex: 1 1 auto;
   min-width: 0;
-  max-width: 96px;
-  padding: 0 6px;
-  height: 28px;
+  max-width: 108px;
+  padding: 0 7px;
+  height: 30px;
 }
 body.in-desktop.shell-focus .date-picker-button strong {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-size: 11px;
+  font-size: 12px;
 }
 body.in-desktop.shell-focus .date-controls .icon-button {
-  flex: 0 0 auto;
-  width: 24px;
-  min-width: 24px;
-  height: 24px;
-  font-size: 12px;
+  width: 28px;
+  height: 28px;
+  font-size: 13px;
 }
 body.in-desktop.shell-focus .header-actions,
 body.in-desktop.shell-focus.shell-narrow .header-actions,
 body.in-desktop.shell-focus.shell-compact-topbar .header-actions {
   grid-column: auto !important;
   flex: 0 0 auto;
-  width: auto;
-  min-width: 0;
+  width: max-content;
+  min-width: max-content;
   max-width: none;
   margin-left: auto;
   overflow: visible;
   justify-self: end;
-  gap: 2px;
+  gap: 4px;
   z-index: 2;
 }
 body.in-desktop.shell-focus .window-controls,
@@ -8956,40 +8924,15 @@ body.in-desktop.shell-focus .focus-view-chrome {
   flex: 0 0 auto;
   order: -1;
 }
-/* Chrome collapse puts 显示视图 into ☰. shell-focus alone must not re-show it
-   (same specificity later in the file used to win and clip progress/AI). */
-body.in-desktop.shell-focus.header-chrome-collapsed .focus-view-chrome,
-body.in-desktop.shell-focus.header-chrome-collapsed .focus-view-chrome.desktop-only {
-  display: none !important;
-}
-/* Sub-320 focus: drop day ← → so ☰ + progress + AI fit without clipping. */
-body.in-desktop.shell-focus.shell-focus-tight .date-nav-button {
-  display: none !important;
-}
-body.in-desktop.shell-focus.shell-focus-tight .date-picker-button {
-  max-width: 88px;
-}
 body.in-desktop.shell-focus .header-actions .btn-label {
   display: none;
 }
 body.in-desktop.shell-focus .header-actions > .soft-button {
-  min-width: 28px;
-  width: 28px;
-  height: 28px;
+  min-width: 30px;
+  width: 30px;
+  height: 30px;
   padding: 0;
   justify-content: center;
-}
-body.in-desktop.shell-focus .header-more-button,
-body.in-desktop.shell-focus .header-more-button.is-visible {
-  min-width: 28px !important;
-  width: 28px !important;
-  height: 28px;
-  font-size: 16px;
-}
-body.in-desktop.shell-focus .header-icon-action {
-  width: 28px;
-  min-width: 28px;
-  height: 28px;
 }
 body.in-desktop.shell-focus .focus-view-chrome .soft-button,
 body.in-desktop.shell-focus #focusViewButton,
@@ -9026,7 +8969,7 @@ body.in-desktop.shell-focus .task-panel {
   max-width: none;
   border-right: 0;
   z-index: 2;
-  padding: 10px 12px 80px;
+  padding: 12px 14px 88px;
   box-sizing: border-box;
 }
 /* Narrow strip: compact todo widget (参考最窄态). */
@@ -9036,28 +8979,27 @@ body.in-desktop.shell-focus .task-tabs-wrap {
 }
 body.in-desktop.shell-focus .task-list-toolbar {
   display: flex !important;
-  margin: 4px 0 4px;
-  gap: 8px;
-  min-width: 0;
+  margin: 6px 0 4px;
+  gap: 10px;
 }
 body.in-desktop.shell-focus .task-panel-bottom {
-  left: 12px;
-  right: 12px;
+  left: 14px;
+  right: 14px;
   bottom: 12px;
 }
 body.in-desktop.shell-focus .task-panel-footer {
   display: grid !important;
   position: static;
-  padding: 8px 0 0;
+  padding: 10px 0 0;
   background: transparent;
   border-top: 1px solid var(--line-soft);
   grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-  gap: 4px 8px;
+  gap: 6px 10px;
   min-width: 0;
 }
 body.in-desktop.shell-focus .task-panel-footer div {
   min-width: 0;
-  gap: 4px;
+  gap: 6px;
 }
 body.in-desktop.shell-focus .task-panel-footer span,
 body.in-desktop.shell-focus .task-panel-footer strong {
@@ -9067,19 +9009,44 @@ body.in-desktop.shell-focus .task-panel-footer strong {
   white-space: nowrap;
 }
 body.in-desktop.shell-focus .panel-heading {
-  margin: 0 0 8px;
-  padding: 0;
-  min-width: 0;
+  margin: 0 0 10px;
+  padding: 2px 2px 0;
 }
-body.in-desktop.shell-focus .panel-heading-row,
+body.in-desktop.shell-focus .panel-heading-row {
+  display: flex;
+  /* Keep dual titles + full quick-add: wrap to two rows before clipping. */
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 10px;
+  margin-top: 0;
+  min-width: 0;
+  overflow: visible;
+}
 body.in-desktop.shell-focus .task-list-toolbar {
   display: flex;
   flex-wrap: nowrap;
   align-items: center;
-  gap: 6px 8px;
+  gap: 8px 10px;
   margin-top: 0;
   min-width: 0;
-  overflow: hidden;
+  overflow: visible;
+}
+body.in-desktop.shell-focus .panel-heading-lead {
+  /* Full-width first row so dual titles never crush quick-add. */
+  flex: 1 1 100%;
+  min-width: 0;
+  max-width: none;
+}
+body.in-desktop.shell-focus .panel-heading-actions {
+  flex: 1 1 100%;
+  min-width: 0;
+  max-width: none;
+  overflow: visible;
+}
+body.in-desktop.shell-focus .panel-heading-actions .quick-add,
+body.in-desktop.shell-focus .panel-heading-actions .quick-add input {
+  min-width: 0;
+  overflow: visible;
 }
 body.in-desktop.shell-focus .task-panel.density-md .panel-heading-row {
   flex-direction: row;
@@ -9095,24 +9062,9 @@ body.in-desktop.shell-focus .list-kind-sep {
 body.in-desktop.shell-focus .task-count-inline {
   display: inline;
   flex: 0 0 auto;
-  font-size: 12px;
+  font-size: 14px;
   font-weight: 500;
   opacity: .72;
-}
-/* Below ~300px content, count + dual chrome compete with quick-add — drop the badge. */
-body.in-desktop.shell-focus.shell-focus-tight .task-count-inline {
-  display: none !important;
-}
-body.in-desktop.shell-focus .panel-heading-lead {
-  flex: 0 1 auto;
-  min-width: 0;
-  max-width: 46%;
-}
-body.in-desktop.shell-focus.shell-focus-tight .panel-heading-lead {
-  max-width: 40%;
-}
-body.in-desktop.shell-focus .list-kind-menu-label {
-  max-width: 5.5em;
 }
 body.in-desktop.shell-focus .list-kind-switch {
   flex: 0 0 auto;
@@ -9124,11 +9076,11 @@ body.in-desktop.shell-focus .list-kind-menu {
   min-width: 0;
   max-width: 100%;
 }
-body.in-desktop.shell-focus .panel-heading-actions,
-body.in-desktop.shell-focus .task-side-slot {
+/* Toolbar side slot only — heading actions keep flex-basis 100% above. */
+body.in-desktop.shell-focus .task-list-toolbar .task-side-slot {
   flex: 1 1 0;
   width: auto;
-  min-width: 72px;
+  min-width: 0;
   max-width: none;
 }
 /* Focus shell is the full workspace — keep the frosted plate edge-to-edge. */
@@ -9144,37 +9096,13 @@ body.in-desktop.shell-focus .task-list-toolbar .task-search {
   min-width: 0;
   flex: 2 1 0;
 }
-body.in-desktop.shell-focus .task-list-toolbar .task-continue-slot {
-  flex: 0 1 auto;
-  min-width: 0;
-  max-width: 42%;
-}
-body.in-desktop.shell-focus.shell-focus-tight .task-list-toolbar .task-continue-slot {
-  flex: 0 0 auto;
-  max-width: none;
-  width: auto;
-}
-body.in-desktop.shell-focus.shell-focus-tight .task-continue-yesterday.soft-button {
-  width: auto !important;
-  min-width: 28px !important;
-  justify-content: center !important;
-  gap: 0 !important;
-}
-body.in-desktop.shell-focus .task-continue-yesterday .task-side-label {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
 body.in-desktop.shell-focus .panel-heading-actions .quick-add {
   width: 100%;
   min-width: 0;
   max-width: none;
 }
 body.in-desktop.shell-focus .quick-add-new-btn {
-  --quick-add-size: 24px;
-}
-body.in-desktop.shell-focus .panel-heading-actions .quick-add input {
-  font-size: 11px;
+  --quick-add-size: 28px;
 }
 body.in-desktop.shell-focus .task-list {
   margin-top: 4px;
