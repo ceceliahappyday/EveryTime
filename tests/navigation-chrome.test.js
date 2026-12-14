@@ -144,7 +144,17 @@ assert.match(toolsBlock, /id="exportButton"/, "export stays in overflowable tool
 assert.doesNotMatch(toolsBlock, /id="progressReviewButton"/, "progress must not live in overflowable tools");
 assert.doesNotMatch(toolsBlock, /id="aiAssistantButton"/, "AI must not live in overflowable tools");
 assert.match(app, /pinnedActionsWidth/, "overflow budget must reserve pinned progress/AI width");
+assert.match(
+  app,
+  /focusTight && el\.headerPinnedActions/,
+  "sub-320 focus may tuck progress/AI into ☰ so trailing chrome is not clipped"
+);
 const styles = fs.readFileSync(path.join(__dirname, "..", "styles.css"), "utf8");
+assert.match(
+  styles,
+  /shell-focus\.shell-focus-tight \.header-actions > \.header-pinned-actions[\s\S]*display:\s*none\s*!important/s,
+  "tight focus topbar must not keep a half-cut progress/AI pair"
+);
 assert.match(styles, /\.header-icon-action/, "pinned progress/AI should use icon-button chrome");
 assert.match(
   styles,

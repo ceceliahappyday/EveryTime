@@ -87,6 +87,15 @@ if (!/^\.list-kind-switch\s*\{[^}]*flex:\s*0\s+0\s+auto/m.test(styles)
 if (!/body\.in-desktop\.shell-focus \.task-panel\s*\{[^}]*width:\s*100%/s.test(styles)) {
   throw new Error("focus shell task panel must fill the workspace width");
 }
+if (!app.includes("shell-focus-tight") || !/shell-focus\.shell-focus-tight \.task-count-inline/.test(styles)) {
+  throw new Error("tight focus shell should hide inline count so quick-add stays whole");
+}
+if (!/body\.in-desktop\.shell-focus \.panel-heading-actions[\s\S]*?min-width:\s*72px/s.test(styles)) {
+  throw new Error("focus heading actions need a minimum slot so 新建… is not half-cut");
+}
+if (!/body\.in-desktop\.shell-focus\.header-chrome-collapsed \.focus-view-chrome[\s\S]*display:\s*none\s*!important/s.test(styles)) {
+  throw new Error("collapsed focus chrome must not leave 显示视图 competing with progress/AI");
+}
 const html = fs.readFileSync("index.html", "utf8");
 if (!app.includes("useKindSelect") || !html.includes('id="listKindMenu"') || !app.includes("openListKindMenu")) {
   throw new Error("minimum width should switch list kind to a custom dropdown");

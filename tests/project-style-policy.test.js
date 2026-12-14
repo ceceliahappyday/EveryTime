@@ -231,8 +231,8 @@ assert.match(
 );
 assert.match(
   styles,
-  /body\.in-desktop\.shell-focus(?:\.shell-(?:narrow|compact-topbar))? \.topbar-main[\s\S]*?min-width:\s*max-content/s,
-  "focus date cluster must keep intrinsic width including ← date →"
+  /body\.in-desktop\.shell-focus(?:\.shell-(?:narrow|compact-topbar))? \.topbar-main[\s\S]*?min-width:\s*0/s,
+  "focus date cluster must be allowed to shrink so trailing chrome is not clipped"
 );
 assert.match(
   styles,
@@ -348,6 +348,11 @@ assert.match(
   styles,
   /body\.in-desktop\.shell-focus \.focus-view-chrome[\s\S]*display:\s*inline-flex/s,
   "narrow focus should expose a view menu affordance"
+);
+assert.match(
+  styles,
+  /body\.in-desktop\.shell-focus\.header-chrome-collapsed \.focus-view-chrome[\s\S]*display:\s*none\s*!important/s,
+  "collapsed focus chrome must hide inline 显示视图 so pinned progress/AI are not clipped"
 );
 assert.match(
   styles,
