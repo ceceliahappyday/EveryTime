@@ -15,8 +15,18 @@ assert.doesNotMatch(
 );
 assert.match(
   app,
-  /state\.data = chooseFresherPlannerData\(state\.data, persisted\);[\s\S]{0,120}localStorage\.setItem/,
-  "startup must keep the chosen store + tombstones in localStorage"
+  /state\.data = chooseFresherPlannerData\(state\.data, persisted\);/,
+  "startup must reassign the fresher merged store"
+);
+assert.match(
+  app,
+  /clearLocalPlannerMirror|localStorage\.removeItem\(STORAGE_KEY\)/,
+  "desktop mode must drop the full localStorage twin after file-store merge"
+);
+assert.match(
+  app,
+  /savePlannerData\(state\.data\)/,
+  "startup must persist the merged store to the desktop file before clearing localStorage"
 );
 
 function isPlannerDateKey(key) {

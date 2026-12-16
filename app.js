@@ -118,6 +118,11 @@ let timelineScrollBarTimer;
 let projectGanttScrollTimer;
 let taskListScrollBarTimer;
 let persistentWritesEnabled = false;
+let saveDataTimer = null;
+const SAVE_DATA_DEBOUNCE_MS = 450;
+const AI_CHAT_MAX_MESSAGES = 40;
+const AI_CHAT_KEEP_TABLES = 4;
+let lastTickTodayKey = toDateKey(new Date());
 let pendingEntrySave = null;
 /** 日程表单：选已有叶子时自动填入的事项名，用于判断可否被覆盖。 */
 let entryTitleAutoFilledFromTaskId = "";
@@ -202,14 +207,19 @@ document.addEventListener("DOMContentLoaded", async () => {
   render();
   requestAnimationFrame(scrollToWorkday);
   maybePromptAttentionAlarms();
+  bindPlannerPersistenceLifecycle();
   setInterval(() => {
     if (document.querySelector("dialog[open]")) {
       maybePromptAttentionAlarms();
       return;
     }
-    // Full project gantt rebuilds are expensive; keep status soft-sync only while there.
-    if (state.taskView === "project") syncTaskStatusesThrottled(true);
-    else render();
+    // Avoid full UI rebuilds every minute — they spike heap via DOM tear-down.
+    syncTaskStatusesThrottled(true);
+    const todayKey = toDateKey(new Date());
+    if (todayKey !== lastTickTodayKey) {
+      lastTickTodayKey = todayKey;
+      render();
+    }
     maybePromptAttentionAlarms();
   }, 60000);
 });
@@ -219,6 +229,54 @@ function loadData() {
   catch { return {}; }
 }
 
+function clearLocalPlannerMirror() {
+  try { localStorage.removeItem(STORAGE_KEY); } catch {}
+}
+
+function writeLocalPlannerMirror(data) {
+  try { localStorage.setItem(STORAGE_KEY, JSON.stringify(data || {})); } catch {}
+}
+
+function pruneEmptyPlannerDays(data = state.data) {
+  Object.keys(data || {}).forEach(key => {
+    if (!isPlannerDateKey(key)) return;
+    const day = data[key];
+    if (!day || typeof day !== "object") return;
+    const hasTasks = Array.isArray(day.tasks) && day.tasks.length > 0;
+    const hasEntries = Array.isArray(day.entries) && day.entries.length > 0;
+    const hasNote = Boolean(day.note && String(day.note).trim());
+    if (!hasTasks && !hasEntries && !hasNote) delete data[key];
+  });
+  return data;
+}
+
+function flushPlannerDataToDisk() {
+  if (saveDataTimer) {
+    clearTimeout(saveDataTimer);
+    saveDataTimer = null;
+  }
+  if (!persistentWritesEnabled || !window.desktopAPI?.savePlannerData) return Promise.resolve(false);
+  pruneEmptyPlannerDays(state.data);
+  return window.desktopAPI.savePlannerData(state.data).then(() => {
+    // Desktop file store owns persistence — drop Chromium's second full copy.
+    clearLocalPlannerMirror();
+    return true;
+  }).catch(() => {
+    writeLocalPlannerMirror(state.data);
+    return false;
+  });
+}
+
+function bindPlannerPersistenceLifecycle() {
+  if (!window.desktopAPI?.savePlannerData) return;
+  const flush = () => { flushPlannerDataToDisk(); };
+  window.addEventListener("beforeunload", flush);
+  document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState === "hidden") flush();
+  });
+  window.addEventListener("pagehide", flush);
+}
+
 async function initPersistentStorage() {
   if (!window.desktopAPI?.loadPlannerData) return;
   const persisted = await window.desktopAPI.loadPlannerData();
@@ -226,7 +284,14 @@ async function initPersistentStorage() {
   // Always reassign: chooseFresher also unions tombstones and purges resurrected tasks.
   state.data = chooseFresherPlannerData(state.data, persisted);
   invalidateTaskLookupCaches();
-  localStorage.setItem(STORAGE_KEY, JSON.stringify(state.data));
+  pruneEmptyPlannerDays(state.data);
+  // Persist the merged store once, then free the localStorage twin.
+  try {
+    await window.desktopAPI.savePlannerData(state.data);
+    clearLocalPlannerMirror();
+  } catch {
+    writeLocalPlannerMirror(state.data);
+  }
 }
 
 async function loadDesktopProfileName() {
@@ -577,10 +642,17 @@ function saveData() {
   invalidateCalendarEntryCaches();
   invalidateTaskLookupCaches();
   getPlannerMeta(state.data).savedAt = new Date().toISOString();
-  localStorage.setItem(STORAGE_KEY, JSON.stringify(state.data));
-  if (persistentWritesEnabled && window.desktopAPI?.savePlannerData) {
-    window.desktopAPI.savePlannerData(state.data).catch(() => {});
+  pruneEmptyPlannerDays(state.data);
+  if (window.desktopAPI?.savePlannerData) {
+    if (!persistentWritesEnabled) return;
+    if (saveDataTimer) clearTimeout(saveDataTimer);
+    saveDataTimer = setTimeout(() => {
+      saveDataTimer = null;
+      flushPlannerDataToDisk();
+    }, SAVE_DATA_DEBOUNCE_MS);
+    return;
   }
+  writeLocalPlannerMirror(state.data);
 }
 
 function countPlannerRecords(data) {
@@ -2817,6 +2889,19 @@ let aiPendingAttachment = null;
 let aiExtractBusy = false;
 let aiAskBusy = false;
 
+function trimAiChatMemory() {
+  if (aiChatMessages.length > AI_CHAT_MAX_MESSAGES) {
+    aiChatMessages = aiChatMessages.slice(-AI_CHAT_MAX_MESSAGES);
+  }
+  let keptTables = 0;
+  for (let i = aiChatMessages.length - 1; i >= 0; i -= 1) {
+    const item = aiChatMessages[i];
+    if (!item || !Array.isArray(item.tables) || !item.tables.length) continue;
+    keptTables += 1;
+    if (keptTables > AI_CHAT_KEEP_TABLES) item.tables = [];
+  }
+}
+
 function openAiDialog() {
   const date = fromDateKey(state.selectedDate);
   const first = new Date(date.getFullYear(), date.getMonth(), 1);
@@ -2871,6 +2956,7 @@ function appendAiChat(role, text, meta = {}) {
     pending: Boolean(meta.pending)
   };
   aiChatMessages.push(message);
+  trimAiChatMemory();
   if (role === "assistant" && !message.pending && el.aiResult) {
     el.aiResult.textContent = content;
   }
@@ -2887,6 +2973,7 @@ function updateAiChat(index, text, meta = {}) {
   if (Object.prototype.hasOwnProperty.call(meta, "tables")) {
     item.tables = Array.isArray(meta.tables) ? meta.tables : [];
   }
+  trimAiChatMemory();
   if (item.role === "assistant" && !item.pending && el.aiResult) {
     el.aiResult.textContent = item.text;
   }
@@ -3009,10 +3096,16 @@ function clearAiAttachment() {
   if (el.aiAttachmentPreview) el.aiAttachmentPreview.removeAttribute("src");
 }
 
+function aiAttachmentPreviewSrc(attachment) {
+  if (!attachment?.base64) return "";
+  const mime = attachment.mimeType || "image/jpeg";
+  return `data:${mime};base64,${attachment.base64}`;
+}
+
 async function setAiAttachmentFromFile(file) {
   try {
     aiPendingAttachment = await readImageAsAttachment(file);
-    if (el.aiAttachmentPreview) el.aiAttachmentPreview.src = aiPendingAttachment.dataUrl;
+    if (el.aiAttachmentPreview) el.aiAttachmentPreview.src = aiAttachmentPreviewSrc(aiPendingAttachment);
     el.aiAttachment?.classList.remove("hidden");
     el.aiStatus.textContent = "已附加截图。发送后将直接创建 1 条待办。";
   } catch (error) {
@@ -3039,7 +3132,11 @@ function clipAiText(value = "", max = 360) {
 function buildAiContext(startKey, endKey) {
   const allTasks = uniqueTasks(getAllTasks().map(({ task }) => task));
   const titleById = new Map(allTasks.map(task => [task.id, task.title || ""]));
-  const tasks = allTasks.map(task => {
+  // Match slimContextForLlm caps so we never materialize oversized session detail.
+  const maxTaskDetails = 120;
+  const maxEntryRows = 220;
+  const maxDayNotes = 40;
+  const tasks = allTasks.map((task, index) => {
     const entries = getTaskScheduleEntries(task.id).filter(item => item.dateKey >= startKey && item.dateKey <= endKey);
     const scheduledHours = entries.reduce((sum, item) => sum + (item.entry.end - item.entry.start), 0);
     const actualHours = entries.reduce((sum, item) => sum + getEntryInvestedHours(item.dateKey, item.entry), 0);
@@ -3050,6 +3147,7 @@ function buildAiContext(startKey, endKey) {
         until: task.recurrence.until || ""
       }
       : null;
+    const includeNotes = index < maxTaskDetails;
     return {
       id: task.id,
       title: task.title,
@@ -3081,39 +3179,51 @@ function buildAiContext(startKey, endKey) {
       scheduleCount: entries.length,
       scheduledHours: Number(scheduledHours.toFixed(2)),
       actualHours: Number(actualHours.toFixed(2)),
-      notes: entries.map(item => ({
-        date: item.dateKey,
-        start: formatTime(item.entry.start),
-        end: formatTime(item.entry.end),
-        hours: Number(getEntryInvestedHours(item.dateKey, item.entry).toFixed(2)),
-        note: clipAiText(item.entry.note, 160)
-      }))
+      notes: includeNotes
+        ? entries.slice(0, 40).map(item => ({
+          date: item.dateKey,
+          start: formatTime(item.entry.start),
+          end: formatTime(item.entry.end),
+          hours: Number(getEntryInvestedHours(item.dateKey, item.entry).toFixed(2)),
+          note: clipAiText(item.entry.note, 160)
+        }))
+        : []
     };
   });
-  const entries = Object.entries(state.data).flatMap(([date, day]) => (day.entries || [])
-    .filter(entry => date >= startKey && date <= endKey)
-    .map(entry => ({
-      id: entry.id || "",
-      date,
-      title: entry.title,
-      entryType: entry.entryType || "calendar",
-      category: entry.category || "",
-      start: formatTime(entry.start),
-      end: formatTime(entry.end),
-      hours: Number(getEntryInvestedHours(date, entry).toFixed(2)),
-      isMeeting: isGanttMeetingEntry(entry),
-      note: clipAiText(entry.note, 200),
-      owner: entry.owner || "",
-      taskId: entry.taskId || "",
-      taskTitle: entry.taskId ? (titleById.get(entry.taskId) || "") : ""
-    })));
+  const entries = [];
+  for (const [date, day] of Object.entries(state.data)) {
+    if (!(date >= startKey && date <= endKey)) continue;
+    for (const entry of (day.entries || [])) {
+      entries.push({
+        id: entry.id || "",
+        date,
+        title: entry.title,
+        entryType: entry.entryType || "calendar",
+        category: entry.category || "",
+        start: formatTime(entry.start),
+        end: formatTime(entry.end),
+        hours: Number(getEntryInvestedHours(date, entry).toFixed(2)),
+        isMeeting: isGanttMeetingEntry(entry),
+        note: clipAiText(entry.note, 200),
+        owner: entry.owner || "",
+        taskId: entry.taskId || "",
+        taskTitle: entry.taskId ? (titleById.get(entry.taskId) || "") : ""
+      });
+      if (entries.length >= maxEntryRows) break;
+    }
+    if (entries.length >= maxEntryRows) break;
+  }
+  const dayNotes = [];
+  for (const [date, day] of Object.entries(state.data)) {
+    if (!(date >= startKey && date <= endKey && day.note)) continue;
+    dayNotes.push({ date, note: clipAiText(day.note, 400) });
+    if (dayNotes.length >= maxDayNotes) break;
+  }
   const context = {
     period: { start: startKey, end: endKey },
     tasks,
     calendarEntries: entries,
-    dayNotes: Object.entries(state.data)
-      .filter(([date, day]) => date >= startKey && date <= endKey && day.note)
-      .map(([date, day]) => ({ date, note: clipAiText(day.note, 400) }))
+    dayNotes
   };
   if (typeof AiQueryPolicy !== "undefined" && AiQueryPolicy.buildAiMetrics) {
     context.metrics = AiQueryPolicy.buildAiMetrics(context);
@@ -3292,10 +3402,10 @@ async function readImageAsAttachment(fileOrBlob, { forAiExtract = false } = {}) 
       return { mimeType: match?.[1] || "image/png", base64: match?.[2] || "" };
     })();
   if (!parsed.base64) throw new Error("图片读取失败");
+  // Keep a single base64 payload; preview rebuilds the data URL when needed.
   return {
     mimeType: parsed.mimeType || type || "image/png",
-    base64: parsed.base64,
-    dataUrl
+    base64: parsed.base64
   };
 }
 
