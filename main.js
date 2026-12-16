@@ -30,7 +30,7 @@ const skipStartupRegistration = process.argv.includes("--skip-startup-registrati
 const isDevRuntime = !app.isPackaged;
 const STANDARD_WINDOW_WIDTH = 1380;
 /** Floor for live resize / focus shell (must stay ≤ renderer FOCUS_SHELL_MIN_WIDTH). */
-const MIN_WINDOW_WIDTH = 280;
+const MIN_WINDOW_WIDTH = 380;
 const STANDARD_WINDOW_HEIGHT = 900;
 
 if (process.platform === "win32") {

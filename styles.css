@@ -8629,7 +8629,8 @@ body.in-desktop .header-chrome-menu button.is-danger:focus-visible {
   background: rgba(185, 76, 72, .14) !important;
   color: #b94c48;
 }
-body.in-desktop.header-chrome-collapsed .focus-view-chrome,
+/* Collapsed chrome still keeps 显示视图 on the bar; only settings + window
+   controls move into ☰ so the focus header is not stripped of its view affordance. */
 body.in-desktop.header-chrome-collapsed #settingsButton.header-pinned,
 body.in-desktop.header-chrome-collapsed .window-controls {
   display: none !important;
@@ -8837,14 +8838,18 @@ body.in-desktop.shell-focus.shell-narrow .topbar,
 body.in-desktop.shell-focus.shell-compact-topbar .topbar {
   display: flex;
   align-items: center;
-  flex-wrap: nowrap;
+  /* Prefer one row; wrap as a safety valve so controls stay visible instead of clipping. */
+  flex-wrap: wrap;
+  row-gap: 4px;
+  column-gap: 6px;
   /* date cluster | spacer | actions(含视图) | window — flex avoids grid
      column squeeze that let 视图 paint over the date → control. */
   gap: 6px;
-  height: 56px;
+  height: auto;
   min-height: 56px;
-  padding: 0 6px 0 8px;
-  overflow: hidden;
+  padding: 6px 12px;
+  overflow: visible;
+  box-sizing: border-box;
 }
 body.in-desktop.shell-focus .brand,
 body.in-desktop.shell-focus .header-view-switcher,
@@ -8964,7 +8969,8 @@ body.in-desktop.shell-focus .task-panel {
   max-width: none;
   border-right: 0;
   z-index: 2;
-  padding: 12px 12px 88px;
+  padding: 12px 14px 88px;
+  box-sizing: border-box;
 }
 /* Narrow strip: compact todo widget (参考最窄态). */
 body.in-desktop.shell-focus .panel-heading .eyebrow { display: none !important; }
@@ -8977,30 +8983,70 @@ body.in-desktop.shell-focus .task-list-toolbar {
   gap: 10px;
 }
 body.in-desktop.shell-focus .task-panel-bottom {
-  left: 12px;
-  right: 12px;
+  left: 14px;
+  right: 14px;
   bottom: 12px;
 }
 body.in-desktop.shell-focus .task-panel-footer {
   display: grid !important;
   position: static;
-  padding: 10px 2px 0;
+  padding: 10px 0 0;
   background: transparent;
   border-top: 1px solid var(--line-soft);
-  grid-template-columns: 1fr 1fr;
-  gap: 6px 12px;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 6px 10px;
+  min-width: 0;
+}
+body.in-desktop.shell-focus .task-panel-footer div {
+  min-width: 0;
+  gap: 6px;
+}
+body.in-desktop.shell-focus .task-panel-footer span,
+body.in-desktop.shell-focus .task-panel-footer strong {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 body.in-desktop.shell-focus .panel-heading {
   margin: 0 0 10px;
   padding: 2px 2px 0;
 }
-body.in-desktop.shell-focus .panel-heading-row,
+body.in-desktop.shell-focus .panel-heading-row {
+  display: flex;
+  /* Keep dual titles + full quick-add: wrap to two rows before clipping. */
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 10px;
+  margin-top: 0;
+  min-width: 0;
+  overflow: visible;
+}
 body.in-desktop.shell-focus .task-list-toolbar {
   display: flex;
   flex-wrap: nowrap;
   align-items: center;
   gap: 8px 10px;
   margin-top: 0;
+  min-width: 0;
+  overflow: visible;
+}
+body.in-desktop.shell-focus .panel-heading-lead {
+  /* Full-width first row so dual titles never crush quick-add. */
+  flex: 1 1 100%;
+  min-width: 0;
+  max-width: none;
+}
+body.in-desktop.shell-focus .panel-heading-actions {
+  flex: 1 1 100%;
+  min-width: 0;
+  max-width: none;
+  overflow: visible;
+}
+body.in-desktop.shell-focus .panel-heading-actions .quick-add,
+body.in-desktop.shell-focus .panel-heading-actions .quick-add input {
+  min-width: 0;
+  overflow: visible;
 }
 body.in-desktop.shell-focus .task-panel.density-md .panel-heading-row {
   flex-direction: row;
@@ -9020,10 +9066,6 @@ body.in-desktop.shell-focus .task-count-inline {
   font-weight: 500;
   opacity: .72;
 }
-body.in-desktop.shell-focus .panel-heading-lead {
-  flex: 1 1 auto;
-  min-width: 0;
-}
 body.in-desktop.shell-focus .list-kind-switch {
   flex: 0 0 auto;
   min-width: max-content;
@@ -9034,8 +9076,8 @@ body.in-desktop.shell-focus .list-kind-menu {
   min-width: 0;
   max-width: 100%;
 }
-body.in-desktop.shell-focus .panel-heading-actions,
-body.in-desktop.shell-focus .task-side-slot {
+/* Toolbar side slot only — heading actions keep flex-basis 100% above. */
+body.in-desktop.shell-focus .task-list-toolbar .task-side-slot {
   flex: 1 1 0;
   width: auto;
   min-width: 0;

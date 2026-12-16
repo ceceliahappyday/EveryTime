@@ -78,8 +78,8 @@ assert.ok(app.includes("hideScheduleSurface"));
 assert.ok(app.includes("maybeAutoHideScheduleForWidth"));
 assert.ok(app.includes("scheduleRevealed"));
 assert.ok(app.includes("FOCUS_SHELL_WIDTH"));
-assert.match(app, /FOCUS_SHELL_WIDTH\s*=\s*300/, "focus shell width should follow 敬业签 narrow scale");
-assert.match(app, /FOCUS_SHELL_MIN_WIDTH\s*=\s*280/, "user drag must be able to reach ~280px");
+assert.match(app, /FOCUS_SHELL_WIDTH\s*=\s*400/, "focus shell width must fit full chrome (显示视图+progress/AI)");
+assert.match(app, /FOCUS_SHELL_MIN_WIDTH\s*=\s*380/, "live drag floor must keep full focus chrome visible");
 assert.ok(app.includes("bindFocusViewMenu"));
 assert.ok(app.includes("toggleMaximize"));
 assert.match(

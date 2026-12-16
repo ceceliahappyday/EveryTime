@@ -1174,11 +1174,11 @@ let shellLayoutObserverWidth = 0;
 
 // Dual-pane becomes unusable below this; auto-collapse to todo-only (联动隐藏视图).
 const SHELL_FOCUS_MAX_WIDTH = 720;
-// 敬业签登录窗实测约 364px；主进程曾把 set-bounds 钳在 380，导致永远缩不下去。
-// 默认窄壳 300、可拖到 280，低于敬业签登录窗量级。
-const FOCUS_SHELL_WIDTH = 300;
+// Focus chrome keeps 显示视图 + date + progress/AI all visible (no hide-into-☰).
+// Full chrome + dual list titles need ~360–380; default 400 leaves edge padding.
+const FOCUS_SHELL_WIDTH = 400;
 const FOCUS_SHELL_MIN_HEIGHT = 640;
-const FOCUS_SHELL_MIN_WIDTH = 280;
+const FOCUS_SHELL_MIN_WIDTH = 380;
 const SCHEDULE_REVEALED_STORAGE_KEY = "today-planner-schedule-revealed";
 const VIEW_EXPAND_WIDTHS = {
   day: 920,
@@ -1355,7 +1355,8 @@ function syncHeaderOverflow() {
   const panelToggle = el.taskPanelToggle;
   const toggleWidth = visibleWidth(panelToggle);
   const viewWidth = chromeCollapse ? 0 : visibleWidth(el.viewSwitcher);
-  const focusViewWidth = chromeCollapse ? 0 : visibleWidth(el.focusViewChrome || el.focusViewButton);
+  // Focus keeps 显示视图 on the bar (only settings/window chrome collapse into ☰).
+  const focusViewWidth = visibleWidth(el.focusViewChrome || el.focusViewButton);
   const windowWidth = chromeCollapse ? 0 : visibleWidth(document.querySelector(".window-controls"));
   const brandWidth = visibleWidth(document.querySelector(".brand"));
   const dateWidth = visibleWidth(el.topbarMain || document.querySelector(".topbar-main"));
