@@ -3,14 +3,21 @@ const path = require("path");
 const fs = require("fs");
 const { execFileSync, spawn } = require("child_process");
 const { autoUpdater } = require("electron-updater");
-const ExcelJS = require("exceljs");
 const StartupPolicy = require("./startup-policy.js");
 const ImportPolicy = require("./import-policy.js");
 const AiProviderPolicy = require("./ai-provider-policy.js");
 const AiTaskDraftPolicy = require("./ai-task-draft-policy.js");
 const WindowBoundsPolicy = require("./window-bounds-policy.js");
-const ExcelExportPolicy = require("./excel-export-policy.js");
-const RichExportPolicy = require("./rich-export-policy.js");
+// exceljs / ExcelExportPolicy are heavy — load only when exporting.
+function getExcelExportPolicy() {
+  return require("./excel-export-policy.js");
+}
+function getRichExportPolicy() {
+  return require("./rich-export-policy.js");
+}
+function getExcelJS() {
+  return require("exceljs");
+}
 
 let mainWindow;
 let locked = false;
@@ -21,6 +28,9 @@ let bottomLayerTimer = null;
 let lockedFocusGuardBound = false;
 let manualUpdateCheck = false;
 let restoredWindowBounds = null;
+let saveWindowStateTimer = null;
+const PLANNER_BACKUP_KEEP = 12;
+const WINDOW_STATE_SAVE_DEBOUNCE_MS = 400;
 const dataFileName = "planner-data.json";
 const windowStateFileName = "window-state.json";
 const settingsFileName = "settings.json";
@@ -180,15 +190,15 @@ function createWindow() {
     // on a secondary monitor the user is not looking at.
     showMainWindow({ relocateToCursor: true });
   });
-  mainWindow.on("move", saveWindowState);
-  mainWindow.on("moved", saveWindowState);
+  mainWindow.on("move", () => scheduleSaveWindowState());
+  mainWindow.on("moved", () => scheduleSaveWindowState());
   mainWindow.on("resize", () => {
-    saveWindowState();
+    scheduleSaveWindowState();
     notifyMaximizeChanged();
     notifyShellLayoutWidth();
   });
   mainWindow.on("resized", () => {
-    saveWindowState();
+    scheduleSaveWindowState();
     notifyMaximizeChanged();
     notifyShellLayoutWidth();
   });
@@ -197,7 +207,9 @@ function createWindow() {
     restoredWindowBounds = null;
     notifyMaximizeChanged(false);
   });
-  mainWindow.on("close", saveWindowState);
+  mainWindow.on("close", () => {
+    flushSaveWindowState();
+  });
 }
 
 function bindDevReloadShortcuts(win) {
@@ -316,12 +328,20 @@ function applyLockedDesktopLayer(enabled) {
     mainWindow.removeListener("show", onLockedWindowFocus);
     lockedFocusGuardBound = false;
   }
-  clearTimeout(bottomLayerTimer);
-  bottomLayerTimer = null;
+  stopBottomLayerHelper();
   const settings = loadSettings();
   try {
     mainWindow.setAlwaysOnTop(!!settings.pinned, settings.pinned ? "floating" : "normal");
   } catch {}
+}
+
+function stopBottomLayerHelper() {
+  clearTimeout(bottomLayerTimer);
+  bottomLayerTimer = null;
+  if (!bottomLayerHelper) return;
+  try { bottomLayerHelper.stdin?.write("quit\n"); } catch {}
+  try { bottomLayerHelper.kill?.(); } catch {}
+  bottomLayerHelper = null;
 }
 
 function showMainWindow({ relocateToCursor = false } = {}) {
@@ -506,7 +526,8 @@ if (singleInstanceLock) app.whenReady().then(() => {
   ipcMain.handle("data:save-store", (_event, data) => {
     const file = plannerDataPath();
     fs.mkdirSync(path.dirname(file), { recursive: true });
-    const content = JSON.stringify(data || {}, null, 2);
+    // Compact JSON: smaller peak strings + less Chromium/IPC pressure than pretty-print.
+    const content = JSON.stringify(data || {});
     if (fs.existsSync(file)) {
       const previous = fs.readFileSync(file, "utf8");
       if (previous === content) return true;
@@ -569,6 +590,8 @@ if (singleInstanceLock) app.whenReady().then(() => {
       const hasRows = Array.isArray(payload?.tasks) && payload.tasks.length
         || Array.isArray(payload?.schedules) && payload.schedules.length
         || Array.isArray(payload?.notes) && payload.notes.length;
+      const ExcelExportPolicy = getExcelExportPolicy();
+      const RichExportPolicy = getRichExportPolicy();
       if (!hasRows && !hasExplicitPeriod) {
         const store = (() => {
           const file = plannerDataPath();
@@ -629,7 +652,7 @@ if (singleInstanceLock) app.whenReady().then(() => {
     if (fs.existsSync(file)) {
       writePlannerBackup(fs.readFileSync(file, "utf8"));
     }
-    const content = JSON.stringify(parsed.data || {}, null, 2);
+    const content = JSON.stringify(parsed.data || {});
     fs.mkdirSync(path.dirname(file), { recursive: true });
     fs.writeFileSync(file, content, "utf8");
     writePlannerBackup(content, true);
@@ -670,9 +693,8 @@ if (singleInstanceLock) app.whenReady().then(() => {
   screen.on("display-metrics-changed", () => ensureWindowBoundsOnScreen());
   app.on("activate", () => BrowserWindow.getAllWindows().length === 0 && createWindow());
   app.on("will-quit", () => {
-    try { bottomLayerHelper?.stdin?.write("quit\n"); } catch {}
-    try { bottomLayerHelper?.kill?.(); } catch {}
-    bottomLayerHelper = null;
+    flushSaveWindowState();
+    stopBottomLayerHelper();
   });
 });
 
@@ -1615,7 +1637,46 @@ function saveWindowState() {
   if (!mainWindow || mainWindow.isMinimized()) return;
   const bounds = mainWindow.getBounds();
   fs.mkdirSync(path.dirname(windowStatePath()), { recursive: true });
-  fs.writeFileSync(windowStatePath(), JSON.stringify(bounds, null, 2), "utf8");
+  fs.writeFileSync(windowStatePath(), JSON.stringify(bounds), "utf8");
+}
+
+function scheduleSaveWindowState() {
+  if (saveWindowStateTimer) clearTimeout(saveWindowStateTimer);
+  saveWindowStateTimer = setTimeout(() => {
+    saveWindowStateTimer = null;
+    saveWindowState();
+  }, WINDOW_STATE_SAVE_DEBOUNCE_MS);
+}
+
+function flushSaveWindowState() {
+  if (saveWindowStateTimer) {
+    clearTimeout(saveWindowStateTimer);
+    saveWindowStateTimer = null;
+  }
+  saveWindowState();
+}
+
+function rotatePlannerBackups(backupDir, keep = PLANNER_BACKUP_KEEP) {
+  let names;
+  try {
+    names = fs.readdirSync(backupDir);
+  } catch {
+    return;
+  }
+  const stamped = names
+    .filter(name => name.startsWith("planner-data-before-update-") && name.endsWith(".json"))
+    .map(name => {
+      try {
+        return { name, mtime: fs.statSync(path.join(backupDir, name)).mtimeMs };
+      } catch {
+        return null;
+      }
+    })
+    .filter(Boolean)
+    .sort((a, b) => b.mtime - a.mtime);
+  stamped.slice(Math.max(0, keep)).forEach(item => {
+    try { fs.unlinkSync(path.join(backupDir, item.name)); } catch {}
+  });
 }
 
 function writePlannerBackup(content, latest = false) {
@@ -1629,6 +1690,7 @@ function writePlannerBackup(content, latest = false) {
   }
   const backupPath = path.join(backupDir, `planner-data-before-update-${stamp}.json`);
   fs.writeFileSync(backupPath, content, "utf8");
+  rotatePlannerBackups(backupDir);
 }
 
 function createTray() {
@@ -1653,6 +1715,8 @@ function createTray() {
 }
 
 async function buildTablesExcel(outputPath, tables = []) {
+  const ExcelJS = getExcelJS();
+  const ExcelExportPolicy = getExcelExportPolicy();
   const workbook = new ExcelJS.Workbook();
   workbook.creator = "今日日程";
   workbook.created = new Date();
@@ -1686,6 +1750,7 @@ async function buildTablesExcel(outputPath, tables = []) {
 }
 
 async function buildExcel(outputPath, data) {
+  const ExcelExportPolicy = getExcelExportPolicy();
   const written = await ExcelExportPolicy.writeExcelFile(outputPath, data);
   fs.writeFileSync(written.target, written.buffer);
   return written;
