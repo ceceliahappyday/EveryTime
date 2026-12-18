@@ -5025,15 +5025,13 @@ body.in-desktop.glass-mode .task-attention-inline {
   margin-top: 0;
 }
 #taskEditForm .task-context-field,
-#taskEditForm label:has(> textarea),
-#taskEditForm label:has(> .rich-note-editor) {
+#taskEditForm label:has(> textarea) {
   display: block;
   width: 100%;
   margin-top: 12px;
 }
 #taskEditForm .task-context-field > span,
-#taskEditForm label:has(> textarea) > span,
-#taskEditForm label:has(> .rich-note-editor) > span {
+#taskEditForm label:has(> textarea) > span {
   display: block;
   margin-bottom: 7px;
   min-width: 0;
@@ -5088,8 +5086,7 @@ body.in-desktop.glass-mode .task-attention-inline {
   min-height: 36px;
 }
 #taskEditForm.task-form-compact .task-context-field > span,
-#taskEditForm.task-form-compact label:has(> textarea) > span,
-#taskEditForm.task-form-compact label:has(> .rich-note-editor) > span {
+#taskEditForm.task-form-compact label:has(> textarea) > span {
   margin-bottom: 5px;
 }
 #taskEditForm.task-form-compact #taskDeliveryNote {

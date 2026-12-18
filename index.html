@@ -597,7 +597,8 @@
           <input type="checkbox" id="taskMonthlyRecurring" tabindex="-1" />
           <span>这是每月例行任务</span>
         </label>
-        <label id="businessBackgroundLabel" class="task-context-field">
+        <!-- div (not label): toolbar buttons are labelable; a wrapping label steals focus from contenteditable -->
+        <div id="businessBackgroundLabel" class="task-context-field">
           <span>背景与说明</span>
           <div
             id="taskBusinessBackground"
@@ -609,7 +610,7 @@
             data-rich-toolbar="1"
             data-placeholder="为什么做这件事？要解决什么问题？补充必要上下文即可；可直接粘贴图片"
           ></div>
-        </label>
+        </div>
         <label id="problemReasonLabel" class="hidden" aria-hidden="true">
           <span>问题原因（可选）</span>
           <textarea id="taskProblemReason" rows="2" maxlength="500" tabindex="-1"></textarea>
@@ -621,7 +622,8 @@
             <strong id="taskProgressValue">0%</strong>
           </div>
         </label>
-        <label id="taskDeliveryField" class="task-context-field">
+        <!-- div (not label): toolbar buttons are labelable; a wrapping label steals focus from contenteditable -->
+        <div id="taskDeliveryField" class="task-context-field">
           <span>进度说明</span>
           <div
             id="taskDeliveryNote"
@@ -633,7 +635,7 @@
             data-rich-toolbar="1"
             data-placeholder="已完成什么、下一步是什么；支持加粗、列表与粘贴截图；设定/改期目标时间、投入说明会自动追加"
           ></div>
-        </label>
+        </div>
         <label class="hidden" aria-hidden="true"><span>任务说明（可选）</span><textarea id="taskDescription" rows="2" maxlength="240" tabindex="-1"></textarea></label>
         <section class="task-subtasks" id="taskSubtasksSection" aria-label="下级任务">
           <div class="task-subtasks-heading">
