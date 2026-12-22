@@ -40,5 +40,27 @@ assert.match(app, /insertCompressedImageIntoRichNote/);
 assert.match(app, /getRichNoteEditorValue/);
 assert.doesNotMatch(html, /<textarea id="taskBusinessBackground"/);
 assert.match(html, /id="taskBusinessBackground"[\s\S]*contenteditable="true"/);
+// Rich editors must not sit inside <label>: toolbar inserts <button>s, and label
+// activation focuses the first button instead of the contenteditable.
+assert.match(
+  html,
+  /<div id="businessBackgroundLabel" class="task-context-field">/,
+  "background rich editor wrapper must be a div, not a label"
+);
+assert.match(
+  html,
+  /<div id="taskDeliveryField" class="task-context-field">/,
+  "delivery rich editor wrapper must be a div, not a label"
+);
+assert.doesNotMatch(
+  html,
+  /<label[^>]*id="businessBackgroundLabel"/,
+  "background field must not use a label wrapper"
+);
+assert.doesNotMatch(
+  html,
+  /<label[^>]*id="taskDeliveryField"/,
+  "delivery field must not use a label wrapper"
+);
 
 console.log("rich note policy tests passed");
