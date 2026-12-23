@@ -59,10 +59,34 @@ function relocateBoundsToDisplay(bounds, display) {
   return centerBoundsInWorkArea(workArea, width, height);
 }
 
+/** Bounds safe to persist. Destroyed / minimized windows and missing bounds return null. */
+function boundsForWindowStateSave(win) {
+  if (!win) return null;
+  try {
+    if (typeof win.isDestroyed === "function" && win.isDestroyed()) return null;
+  } catch {
+    return null;
+  }
+  try {
+    if (typeof win.isMinimized === "function" && win.isMinimized()) return null;
+  } catch {
+    return null;
+  }
+  try {
+    if (typeof win.getBounds !== "function") return null;
+    const bounds = win.getBounds();
+    if (!bounds || typeof bounds !== "object") return null;
+    return bounds;
+  } catch {
+    return null;
+  }
+}
+
 module.exports = {
   overlapArea,
   isBoundsOnAnyDisplay,
   sanitizeWindowBounds,
   relocateBoundsToDisplay,
-  centerBoundsInWorkArea
+  centerBoundsInWorkArea,
+  boundsForWindowStateSave
 };
