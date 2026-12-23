@@ -1634,8 +1634,8 @@ function loadWindowState() {
 }
 
 function saveWindowState() {
-  if (!mainWindow || mainWindow.isMinimized()) return;
-  const bounds = mainWindow.getBounds();
+  const bounds = WindowBoundsPolicy.boundsForWindowStateSave(mainWindow);
+  if (!bounds) return;
   fs.mkdirSync(path.dirname(windowStatePath()), { recursive: true });
   fs.writeFileSync(windowStatePath(), JSON.stringify(bounds), "utf8");
 }
