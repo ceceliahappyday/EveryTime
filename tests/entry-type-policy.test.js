@@ -102,11 +102,17 @@ assert.match(
   "creating a task from schedule must invalidate lookup caches so findTask/list see it"
 );
 assert.doesNotMatch(app, /data-value="__create_parent__"/, "schedule popup must not expose __create_parent__ actions");
-assert.match(app, /ensureScheduleLinkedLeafTask/, "schedule save must retarget parent links onto a leaf");
+assert.match(app, /ensureScheduleLinkedLeafTask/, "task_work save must retarget parent links onto a leaf");
+assert.match(
+  app,
+  /payload\.entryType === "calendar"[\s\S]*String\(taskId\)\.trim\(\)/,
+  "calendar/meeting save keeps the hang target and does not invent a todo leaf"
+);
 assert.match(app, /resolveScheduleChildTitleFromEntry/, "parent hang derives child title from investment note");
 assert.match(app, /从日程挂接父级/, "parent hang auto-creates a child under the selected parent");
 assert.match(app, /leafOnly:\s*false/, "schedule hang picker must include parents");
 assert.match(app, /if \(taskId && !linkedTaskId\) return/, "save aborts when parent cannot produce a leaf");
+assert.match(app, /与子任务并列显示为会议行/, "meeting hang on parent stays a meeting beside child tasks");
 assert.match(app, /highlightTaskId/, "newly linked leaf should be highlighted in the todo list");
 assert.match(app, /cancelPendingEntryLinkConfirm/, "canceling link confirm steps back to the schedule dialog");
 assert.match(app, /已返回日程，可继续修改挂接/, "cancel must keep the schedule draft and return to it");

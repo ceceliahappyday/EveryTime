@@ -307,6 +307,15 @@ if (!app.includes("buildGanttSearchMatcher") || !app.includes("bindGanttToolbarS
 if (!app.includes("meetingMatchesGanttSearch") || !styles.includes(".gantt-toolbar-search")) {
   throw new Error("gantt search must filter linked meetings and style the toolbar search input");
 }
+if (!app.includes("collectLinkedTaskIdsForMeetingSearch") || !app.includes("meetingTitleMatchesGanttSearch")) {
+  throw new Error("gantt search must surface parent tasks for title-matching linked meetings");
+}
+if (!app.includes("meetingGanttRowSuppressed(meeting, searchMatcher)")) {
+  throw new Error("linked meeting row suppression must consider the active gantt search");
+}
+if (!app.includes("搜索任务/会议")) {
+  throw new Error("gantt toolbar search should mention meetings, including linked ones");
+}
 if (!/body\.in-desktop\.glass-mode \.gantt-toolbar-search input\[type="search"\]/.test(styles)) {
   throw new Error("gantt toolbar search must use glass-mode colors like other gantt toolbar controls");
 }

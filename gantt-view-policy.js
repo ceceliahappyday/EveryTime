@@ -336,6 +336,60 @@
     return weekend;
   }
 
+  /**
+   * Keyword match on meeting title for gantt search.
+   * normalizeSearchText should match TaskOptionPolicy.normalizeSearchText.
+   */
+  function meetingTitleMatchesSearch(meeting, textQuery = "", normalizeSearchText) {
+    const query = String(textQuery || "").trim();
+    if (!query) return false;
+    const normalize = typeof normalizeSearchText === "function"
+      ? normalizeSearchText
+      : value => String(value || "").trim().toLowerCase();
+    const keywords = normalize(query).split(" ").filter(Boolean);
+    if (!keywords.length) return false;
+    const searchable = normalize(meeting?.title || "");
+    return keywords.every(keyword => searchable.includes(keyword));
+  }
+
+  /**
+   * Leaf-linked meetings fold into the leaf invest track.
+   * Parent-linked meetings keep their own nested rows (beside child tasks).
+   * Search by meeting title can still reveal a leaf-linked row.
+   */
+  function shouldSuppressLinkedMeetingRow({
+    meeting,
+    linkedTaskExists = false,
+    linkedTaskIsParent = false,
+    searchActive = false,
+    textQuery = "",
+    normalizeSearchText
+  } = {}) {
+    if (!linkedTaskExists) return false;
+    if (linkedTaskIsParent) return false;
+    if (searchActive && meetingTitleMatchesSearch(meeting, textQuery, normalizeSearchText)) {
+      return false;
+    }
+    return true;
+  }
+
+  /** Add linkedTaskId for meetings whose titles match the current search text. */
+  function collectLinkedTaskIdsForMeetingSearch({
+    meetings = [],
+    textQuery = "",
+    normalizeSearchText,
+    resolveLinkedTaskId = meeting => String(meeting?.linkedTaskId || "").trim()
+  } = {}) {
+    const ids = new Set();
+    if (!String(textQuery || "").trim()) return ids;
+    (meetings || []).forEach(meeting => {
+      if (!meetingTitleMatchesSearch(meeting, textQuery, normalizeSearchText)) return;
+      const linkedId = String(resolveLinkedTaskId(meeting) || "").trim();
+      if (linkedId) ids.add(linkedId);
+    });
+    return ids;
+  }
+
   return {
     STORAGE_KEY,
     HOLIDAY_MODES,
@@ -362,6 +416,9 @@
     activeFilterCount,
     columnFilterActiveCount,
     isWeekendDate,
-    isHolidayColumn
+    isHolidayColumn,
+    meetingTitleMatchesSearch,
+    shouldSuppressLinkedMeetingRow,
+    collectLinkedTaskIdsForMeetingSearch
   };
 });

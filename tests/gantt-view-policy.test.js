@@ -190,4 +190,76 @@ assert.equal(policy.isHolidayColumn({
   fromDateKey
 }), false);
 
+const normalize = value => String(value || "").trim().toLowerCase();
+assert.equal(
+  policy.meetingTitleMatchesSearch({ title: "周例会对齐" }, "例会", normalize),
+  true,
+  "meeting title keyword search should match"
+);
+assert.equal(
+  policy.meetingTitleMatchesSearch({ title: "周例会对齐" }, "评审", normalize),
+  false,
+  "unrelated keyword should not match meeting title"
+);
+assert.equal(
+  policy.shouldSuppressLinkedMeetingRow({
+    meeting: { title: "周例会对齐", linkedTaskId: "parent-1" },
+    linkedTaskExists: true,
+    linkedTaskIsParent: true,
+    searchActive: false,
+    textQuery: "",
+    normalizeSearchText: normalize
+  }),
+  false,
+  "parent-linked meetings nest under the parent beside child tasks"
+);
+assert.equal(
+  policy.shouldSuppressLinkedMeetingRow({
+    meeting: { title: "周例会对齐", linkedTaskId: "leaf-1" },
+    linkedTaskExists: true,
+    linkedTaskIsParent: false,
+    searchActive: false,
+    textQuery: "",
+    normalizeSearchText: normalize
+  }),
+  true,
+  "leaf-linked meetings stay folded into the leaf invest track"
+);
+assert.equal(
+  policy.shouldSuppressLinkedMeetingRow({
+    meeting: { title: "周例会对齐", linkedTaskId: "leaf-1" },
+    linkedTaskExists: true,
+    linkedTaskIsParent: false,
+    searchActive: true,
+    textQuery: "例会",
+    normalizeSearchText: normalize
+  }),
+  false,
+  "searching the meeting title must reveal a leaf-linked meeting row"
+);
+assert.equal(
+  policy.shouldSuppressLinkedMeetingRow({
+    meeting: { title: "周例会对齐", linkedTaskId: "leaf-1" },
+    linkedTaskExists: true,
+    linkedTaskIsParent: false,
+    searchActive: true,
+    textQuery: "别的会议",
+    normalizeSearchText: normalize
+  }),
+  true,
+  "unrelated search must keep leaf-linked meetings suppressed"
+);
+const linkedIds = policy.collectLinkedTaskIdsForMeetingSearch({
+  meetings: [
+    { title: "周例会对齐", linkedTaskId: "parent-1" },
+    { title: "无挂接会", linkedTaskId: "" },
+    { title: "评审会", linkedTaskId: "parent-2" }
+  ],
+  textQuery: "例会",
+  normalizeSearchText: normalize
+});
+assert.equal(linkedIds.has("parent-1"), true, "matching meeting should expose its linked parent id");
+assert.equal(linkedIds.has("parent-2"), false, "non-matching meeting must not expose its parent");
+assert.equal(linkedIds.size, 1);
+
 console.log("gantt view policy tests passed");

@@ -147,4 +147,37 @@ assert.equal(
 );
 assert.equal(mergeSurvivor["2026-11-09"].entries[1].taskId, "leaf-feedback");
 
+// Calendar meetings hung on a parent stay on the parent (nested meeting rows).
+const meetingHang = {
+  "2026-12-03": {
+    tasks: [
+      { id: "plan-root", title: "项目计划", parentId: "", status: "planned" },
+      { id: "plan-child", title: "子事项", parentId: "plan-root", status: "planned" }
+    ],
+    entries: [
+      {
+        id: "m1",
+        title: "周例会",
+        entryType: "calendar",
+        taskId: "plan-root",
+        start: 10,
+        end: 11
+      }
+    ],
+    note: ""
+  }
+};
+let nextId = 0;
+const meetingRepair = repairPlannerData(meetingHang, {
+  createId: () => `meet-leaf-${++nextId}`,
+  now: new Date("2026-12-03T12:00:00")
+});
+assert.equal(meetingRepair.changed, false, "parent-linked calendar meetings must not be retargeted to leaves");
+assert.equal(meetingHang["2026-12-03"].entries[0].taskId, "plan-root");
+assert.equal(
+  meetingHang["2026-12-03"].tasks.filter(task => task.title === "周例会").length,
+  0,
+  "repair must not invent a todo leaf for a hung meeting"
+);
+
 console.log("schedule hierarchy repair policy tests passed");
